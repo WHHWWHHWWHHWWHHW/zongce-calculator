@@ -1,11 +1,12 @@
 # 变更记录
 
-格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。legacy 单文件计算器的版本记录见 GitHub Releases（v1.0.0、v1.0.1）。
+格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。单文件计算器的公开版本见 [GitHub Releases](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/releases/latest)。
 
 ## [未发布]
 
 ### 新增
 
+- [后端开发交接](../backend/README.md)，包含平台分支基线、现有业务、Windows 实测和待办事项。
 - 平台分支专用根目录 README 与 `AGENTS.md` 编码助手规则：记录代码职责、计分不变量、权限与隐私边界、验证命令及 v2 未决项；本机验证见 `docs/reports/platform-verify-20261030.md`。
 - 学院成绩导入支持到梦空间学分汇总（“积分总和”→第二课堂）和志愿章汇总（“总章数”→公益劳动）：Excel 的每个工作表分别识别表头；没有学号列时按“班级 + 姓名”找学生。
 - 规则 v2 的引擎能力（规则文件待定）：基础分阶梯计分加分数线 `step_capped`（R-004）、思想品德附减分 `moral.deduction`（R-001）、输入 `moral_deduction`。
