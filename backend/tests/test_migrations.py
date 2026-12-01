@@ -5,6 +5,7 @@
 """
 
 import os
+from configparser import ConfigParser
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,13 @@ def _urls() -> list[str]:
     if os.environ.get("ZONGCE_TEST_MYSQL_URL"):
         urls.append(os.environ["ZONGCE_TEST_MYSQL_URL"])
     return urls
+
+
+def test_alembic_ini_is_readable_with_gbk() -> None:
+    """在 UTF-8 环境的 CI 中也覆盖简体中文 Windows 的 INI 读取方式。"""
+    config = ConfigParser({"here": str(ALEMBIC_INI.parent)})
+    config.read(ALEMBIC_INI, encoding="gbk")
+    assert Path(config["alembic"]["script_location"]) == ALEMBIC_INI.parent / "migrations"
 
 
 @pytest.mark.parametrize("url", _urls(), ids=lambda u: u.split(":")[0])

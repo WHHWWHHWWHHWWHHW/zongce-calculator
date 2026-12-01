@@ -129,6 +129,7 @@ uv run --frozen zongce export-openapi docs/api/openapi.json
 
 ## 开发文档与数据约定
 
+- 后端开发接手请先读[后端交接](./backend/README.md)，其中列出分支选择、业务入口、中文 Windows 建库验证和规则 v2 的待办。
 - 开始开发先读 [AGENTS.md](./AGENTS.md)，再按任务查阅 [CLAUDE.md](./CLAUDE.md)、[进度](./docs/PROGRESS.md) 和 [ADR](./docs/adr/)。
 - [回溯测试说明](./docs/回溯测试说明.md)、[AI 评测说明](./ai/eval/README.md)、[前端说明](./frontend/README.md)、[变更记录](./docs/CHANGELOG.md)。
 - 真实学生数据、脱敏对照表、脱敏结果、密码、密钥、环境文件、数据库和上传材料只保存在本机，不能提交。测试和演示只使用合成数据；报告仅发布统计结果。
