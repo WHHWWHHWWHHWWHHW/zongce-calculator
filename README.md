@@ -29,7 +29,7 @@ A single-file HTML calculator for University of Jinan (UJN) students' comprehens
 
 ### 使用方法
 
-1. 从 [Releases](../../releases) 页面下载最新版本的 `zongce-calculator.html`（或直接下载仓库中的同名文件）
+1. [下载最新版单文件计算器](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/releases/latest/download/zongce-calculator.html)，保存为 `zongce-calculator.html`
 2. 用浏览器（Chrome / Edge / Firefox / Safari 等）直接打开该文件即可使用
 3. （可选）参考仓库内的 `test.xlsx` 整理你自己的成绩数据，另存为 CSV 后通过页面上的"表格导入"一键填入所有项目
 
@@ -66,7 +66,7 @@ The whole app is a single `.html` file — just open it in a browser. There is n
 
 ### Usage
 
-1. Download the latest `zongce-calculator.html` from the [Releases](../../releases) page (or grab the same file directly from this repo)
+1. [Download the latest single-file calculator](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/releases/latest/download/zongce-calculator.html) and save it as `zongce-calculator.html`.
 2. Open it with any modern browser (Chrome, Edge, Firefox, Safari, …) — no install or server needed
 3. (Optional) Use `test.xlsx` in this repo as a template for your own scores, save it as CSV, then use the "Table import" feature to auto-fill everything
 
