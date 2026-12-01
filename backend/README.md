@@ -26,19 +26,19 @@
 
 FastAPI 应用在 [main.py](src/zongce_backend/main.py) 装配。当前 [OpenAPI 契约](../docs/api/openapi.json) 有 40 个路径、45 个 HTTP 操作，含健康检查。数据库使用 SQLAlchemy 2 和 Alembic。本机从[运行说明](../docs/本机运行.md)启动，用合成演示库体验三种角色，API 文档在 `/api/v1/docs`。
 
-## 本次验证与 Windows 启动问题
+## 中文 Windows 建库与验证
 
-2026-12-01 用 Windows、Python 3.13.5、`uv.lock` 锁定的依赖和临时 SQLite 数据库复测。所有测试均使用合成数据。
+Alembic 按系统区域编码读取 [alembic.ini](alembic.ini)。旧配置中的 UTF-8 中文注释会导致 CP936（GBK）环境在建库时抛出 `UnicodeDecodeError`。配置注释现使用 ASCII，开发者可以直接运行原有的建库和演示命令。
+
+2026-12-01 在 Windows、Python 3.13.5 和临时 SQLite 数据库上，按 `uv.lock` 复测。后端用例在 CP936 环境运行，测试使用合成数据。
 
 | 验证范围 | 本次结果 |
 | --- | --- |
-| `pytest backend/tests -q --cov=zongce_backend --cov-branch --cov-fail-under=80` | 原始代码 **83 通过、3 失败**，覆盖率 97.57%。失败集中在数据库迁移、命令行建库和演示数据初始化。OpenAPI 契约一致性用例通过。 |
-| `pytest engine/tests tests/golden ai/pipeline/tests -q` | **246 通过**，覆盖计分引擎、黄金用例和名单处理。 |
-| 失败用例对照复测 | 在独立副本中，仅将 [alembic.ini](alembic.ini) 开头两行中文注释改为 ASCII，保留所有配置值。复跑 `test_cli_seed_demo`、`test_cli` 和 SQLite 迁移升降级，**3 项全部通过**。 |
+| 后端 `pytest backend/tests` | **87 项通过，覆盖率 99.11%**。包含原先失败的 SQLite 迁移升降级、命令行建库、演示库初始化，以及新增的 [GBK 读取回归用例](tests/test_migrations.py)。 |
+| 计分引擎与旧版对拍 `pytest engine/tests tests` | **166 项通过**。2,000 组随机对拍中有 20 组已知浮点边界差异，未解释差异为 0。 |
+| 名单处理 `pytest ai/pipeline/tests` | **83 项通过**。引擎与 AI 流水线均达到各自 100% 的覆盖率门槛。 |
 
-**在中文 Windows 上接手时，建议先修迁移配置。** 锁定的 Alembic 按系统区域编码读取 INI。本机按 CP936（GBK）解码 UTF-8 注释时抛出 `UnicodeDecodeError`，设置 `PYTHONUTF8=1` 后仍可复现。最小修复是把这两行说明改为 ASCII，再复跑整个后端套件。此次提交只更新文档，平台基线仍有这个问题。
-
-前端端到端、随机对拍和 MySQL 8 本次未在本机重跑。10 月 30 日的 macOS 报告记录了 86 项后端测试、6 项端到端业务用例通过，以及 2,000 组随机对拍中零处未解释差异。MySQL 迁移有独立的 CI 配置。[历史验证报告](../docs/reports/platform-verify-20261030.md) · [CI 配置](../.github/workflows/ci.yml)
+本次未在本机复跑前端端到端或 MySQL 8 迁移。前端既有验证和 MySQL 检查入口见[历史验证报告](../docs/reports/platform-verify-20261030.md)和 [CI 配置](../.github/workflows/ci.yml)。
 
 ## 接下来做什么
 
