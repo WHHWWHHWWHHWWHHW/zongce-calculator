@@ -13,7 +13,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import inspect
+from sqlalchemy import CheckConstraint, inspect
 
 from zongce_backend.cli import ALEMBIC_INI
 from zongce_backend.db import make_engine
@@ -47,6 +47,14 @@ def test_upgrade_matches_models_and_downgrade(url: str, tmp_path: Path) -> None:
     with engine.connect() as connection:
         context = MigrationContext.configure(connection, opts={"compare_type": True})
         assert compare_metadata(context, Base.metadata) == []
+        # Alembic 的元数据比对不检查 CHECK；逐表核对名称也能发现重复约束。
+        inspector = inspect(connection)
+        for table in Base.metadata.sorted_tables:
+            expected = sorted(
+                str(c.name) for c in table.constraints if isinstance(c, CheckConstraint)
+            )
+            actual = inspector.get_check_constraints(table.name)
+            assert sorted(str(c["name"]) for c in actual) == expected, table.name
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.downgrade(config, "base")

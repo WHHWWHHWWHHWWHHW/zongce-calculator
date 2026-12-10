@@ -8,7 +8,7 @@
 
 | 模块 | 已有实现 | 边界 / 待办 |
 | --- | --- | --- |
-| 计分引擎 | 独立 Python 包、Decimal、规则版本、计分明细、黄金用例与 legacy 对拍 | 正式规则仍为 ujn-v1；v2 仅有引擎能力，尚未定稿 |
+| 计分引擎 | 独立 Python 包、Decimal、规则版本、计分明细、黄金用例与 legacy 对拍 | v1 与 v2 按学年绑定，预估和核算共用所选版本 |
 | 学生端 | 登录与首次改密、能力分申报、证明材料、成绩与预估、公示与异议 | 账号由管理员导入，不是学校统一认证 |
 | 审核与管理 | 本班申报审核、学院成绩导入、核算、排名、Excel 导出、审计 | 同分排名为 1、2、2、4；任何审核人均不能自审 |
 | 辅助比对 | Excel / CSV 名单、带文字层的 PDF / TXT 活动名单，匹配申报并建议快速通过 | 仍需人工确认；图片 / 扫描件 OCR 和大模型尚未接入 |
@@ -77,7 +77,7 @@ pnpm dev
 | 目录 / 文件 | 用途 |
 | --- | --- |
 | `engine/` | 无 IO 的纯计分包 zongce_engine |
-| `rules/` | 计分 JSON Schema、v1 规则、能力分申报目录 |
+| `rules/` | 计分 JSON Schema、v1 与 v2 学年规则、能力分申报目录 |
 | `backend/` | FastAPI、SQLAlchemy、Alembic、命令行 zongce |
 | `frontend/` | Vue 3、TypeScript、Element Plus、Pinia、Playwright |
 | `ai/pipeline/` / `ai/eval/` | 解析匹配、脱敏、评测与人工抽样工具 |
@@ -94,7 +94,7 @@ pnpm dev
 v1 总分：`round4(综合素质 / 20 × 0.25 + GPA × 0.75)`，GPA 为 5 分制。具体公式见 [rules/ujn-v1.json](./rules/ujn-v1.json)。
 
 - v1 保持 legacy 口径，但按 [ADR 0002](./docs/adr/0002-精确十进制舍入.md) 放行已确认的精确十进制与二进制浮点边界差异。
-- v2 已支持阶梯计分、分数线与思想品德附减分，但**没有正式 ujn-v2.json**。第二课堂分数线、附减分上限读法、“放弃”综合素质的处理仍待确认。
+- [v2 项目规则](./rules/ujn-v2.json)按学年累计第二课堂积分。未满 10 积分记 0 分，达到 10 积分后按全部积分折算，封顶 5 分。思想品德不扣分，“放弃综合素质”待学院确认，平台沿用原流程。管理员按需运行 `uv run zongce load-rules rules/ujn-v2.json --catalog rules/ability-catalog-xxgc-2020.json`，然后在“学年与规则”中新建学年时选择 `ujn-v2 2.0.0`。
 - 不根据历史学院表格自行改成截断；现有决定仍采用四舍五入。回溯工具的 truncate 选项用于比较口径。
 - 政策原文未入库；项目记录的依据是济大信息院字〔2020〕23 号。未决条款见 [规则疑点清单](./docs/rules-issues.md)，正式使用前需核实适用学年。
 
@@ -129,7 +129,7 @@ uv run --frozen zongce export-openapi docs/api/openapi.json
 
 ## 开发文档与数据约定
 
-- 后端开发接手请先读[后端交接](./backend/README.md)，其中列出分支选择、业务入口、中文 Windows 建库验证和规则 v2 的待办。
+- 后端开发接手请先读[后端交接](./backend/README.md)，其中列出分支选择、业务入口、中文 Windows 建库验证和学年规则。
 - 开始开发先读 [AGENTS.md](./AGENTS.md)，再按任务查阅 [CLAUDE.md](./CLAUDE.md)、[进度](./docs/PROGRESS.md) 和 [ADR](./docs/adr/)。
 - [回溯测试说明](./docs/回溯测试说明.md)、[AI 评测说明](./ai/eval/README.md)、[前端说明](./frontend/README.md)、[变更记录](./docs/CHANGELOG.md)。
 - 真实学生数据、脱敏对照表、脱敏结果、密码、密钥、环境文件、数据库和上传材料只保存在本机，不能提交。测试和演示只使用合成数据；报告仅发布统计结果。

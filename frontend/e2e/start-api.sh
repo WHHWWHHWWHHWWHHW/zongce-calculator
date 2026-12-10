@@ -3,9 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 DATA="$(mktemp -d)"
+if command -v cygpath >/dev/null; then DATA="$(cygpath -am "$DATA")"; fi
 export ZONGCE_DATABASE_URL="sqlite:///$DATA/e2e.sqlite3"
 export ZONGCE_UPLOAD_DIR="$DATA/uploads"
-export ZONGCE_JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+export ZONGCE_JWT_SECRET="$(uv run --frozen python -c 'import secrets, sys; sys.stdout.write(secrets.token_urlsafe(48))')"
 uv run --frozen zongce init-db
 echo "${E2E_ADMIN_PASSWORD:?}" | uv run --frozen zongce create-admin --username e2eadmin --password-stdin
 uv run --frozen zongce load-rules rules/ujn-v1.json --catalog rules/ability-catalog-xxgc-2020.json
