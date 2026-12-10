@@ -320,17 +320,17 @@ def test_mixed_pdf_preserves_page_order_and_reports_scan_failures(
     pdf.__enter__.return_value.pages = [text, scan, text]
     monkeypatch.setattr("pdfplumber.open", lambda _data: pdf)
     with pytest.raises(AppError, match="扫描页"):
-        ai_review._text_of("mixed.pdf", b"", settings)
+        ai_review.read_award_text("mixed.pdf", b"", settings.ai_provider)
     settings.ai_provider = AiProvider.LOCAL
     monkeypatch.setattr(ai_review, "_ocr", lambda *_args: "计科2501 张三")
-    assert ai_review._text_of("mixed.pdf", b"", settings) == (
+    assert ai_review.read_award_text("mixed.pdf", b"", settings.ai_provider) == (
         "活动名称：测试\n计科2501 张三\n活动名称：测试",
         True,
     )
     pdf.__enter__.return_value.pages = [scan] * 9
     with pytest.raises(AppError, match="最多识别 8 页"):
-        ai_review._text_of("long.pdf", b"", settings)
+        ai_review.read_award_text("long.pdf", b"", settings.ai_provider)
     pdf.__enter__.return_value.pages = [text, scan]
     monkeypatch.setattr(ai_review, "_ocr", lambda *_args: "")
     with pytest.raises(AppError, match="第 2 页扫描件未识别到文字"):
-        ai_review._text_of("unreadable.pdf", b"", settings)
+        ai_review.read_award_text("unreadable.pdf", b"", settings.ai_provider)

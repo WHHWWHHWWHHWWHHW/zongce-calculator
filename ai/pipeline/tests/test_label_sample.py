@@ -79,7 +79,8 @@ def test_sample_then_score(tmp_path: Path) -> None:
     assert result["姓名"] == {"correct": 7, "wrong": 1, "accuracy": "87.5%"}
     assert result["选项"]["wrong"] == 1
     assert result["漏识别人数"] == 1
-    assert result["召回率（条目）"] == "88.9%"
+    assert result["已核对漏识别的原文行数"] == 1
+    assert result["召回率（条目）"] is None
     text = report.read_text(encoding="utf-8")
     assert "| 姓名 | 7 | 1 | 87.5% |" in text
     assert "学生0001" not in text
@@ -107,7 +108,27 @@ def test_empty_and_unsafe(tmp_path: Path) -> None:
     blank = tmp_path / "real_data" / "空.csv"
     module.write_csv([], blank)
     result = module.score(blank)
+    assert result["漏识别人数"] is None
     assert result["姓名"]["accuracy"] is None
     assert "| 选项 | 0 | 0 | — |" in module.render(result, day="d")
     with pytest.raises(SystemExit, match="real_data"):
         module.main(["sample", str(empty), str(tmp_path / "out.csv")])
+
+
+def test_shared_source_line_counts_misses_once(tmp_path: Path) -> None:
+    path = tmp_path / "checks.csv"
+    module = _load()
+    for second, conflict in [("", False), ("2", False), ("0", True), ("-1", True)]:
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=[*module.SYSTEM, *module.HUMAN])
+            writer.writeheader()
+            for count in ["2", second]:
+                writer.writerow({"文件": "A", "行号": "3", "人工_漏掉人数": count})
+        if conflict:
+            with pytest.raises(ValueError, match="同一原文行"):
+                module.score(path)
+        else:
+            result = module.score(path)
+            assert result["漏识别人数"] == 2
+            assert result["已核对漏识别的原文行数"] == 1
+            assert result["召回率（条目）"] is None
