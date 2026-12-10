@@ -137,7 +137,10 @@ const selectable = (row: Suggestion) =>
     </p>
     <p v-if="status" class="muted">
       AI 识别：<el-tag size="small" type="info">{{ status.provider }}</el-tag>
-      <span v-if="!status.image_recognition">（支持表格和带文字的 PDF，暂不支持图片和扫描件）</span>
+      <span v-if="status.image_recognition"
+        >（本机支持 PNG、JPEG 和扫描 PDF，识别结果须核对原件）</span
+      >
+      <span v-else>（支持表格、TXT 和带文字层的 PDF，本机 OCR 未启用或不可用）</span>
       ；快速通过阈值 {{ status.fast_track_threshold }}
     </p>
     <div class="toolbar">
@@ -160,7 +163,15 @@ const selectable = (row: Suggestion) =>
         aria-label="整表共同信息"
         data-testid="match-context"
       />
-      <el-upload :show-file-list="false" :http-request="upload" accept=".xlsx,.csv,.pdf,.txt">
+      <el-upload
+        :show-file-list="false"
+        :http-request="upload"
+        :accept="
+          status?.image_recognition
+            ? '.xlsx,.csv,.pdf,.txt,.png,.jpg,.jpeg'
+            : '.xlsx,.csv,.pdf,.txt'
+        "
+      >
         <el-button type="primary" :loading="busy">上传名单并比对</el-button>
       </el-upload>
     </div>

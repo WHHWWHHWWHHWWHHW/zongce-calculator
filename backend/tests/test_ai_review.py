@@ -1,12 +1,22 @@
 """AI 辅助审核：名单比对只给建议；批量确认逐条走审核流程并留痕（只含合成数据）。"""
 
+import io
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend_helpers import API, PASSWORD, World, auth, make_user, upload
+from zongce_ai import AiProvider
+from zongce_backend.config import Settings
 from zongce_backend.models import AuditLog, Declaration, DeclarationStatus, Role
+from zongce_backend.services import ai_review
 
 LIST = (
     "序号,学号,姓名,获奖级别,获奖等级\n"
@@ -204,6 +214,8 @@ def test_activity_list_pdf(
     _people(db)
 
     class Page:
+        images: tuple[()] = ()
+
         def __init__(self, text: str) -> None:
             self.text = text
 
@@ -253,3 +265,72 @@ def test_activity_list_errors(client: TestClient, world: World) -> None:
     )
     participation = post("名单.txt", ACTIVITY_LIST.encode(), code="campus_participation")
     assert participation[0] == 200
+
+
+@pytest.mark.skipif(os.getenv("ZONGCE_TEST_WINDOWS_OCR") != "1", reason="需要本机简体中文 OCR")
+@pytest.mark.parametrize("file_format", ["PNG", "JPEG", "PDF"])
+def test_windows_ocr_upload(
+    client: TestClient, world: World, settings: Settings, db: Session, file_format: str
+) -> None:
+    _people(db)
+    settings.ai_provider = AiProvider.LOCAL
+    assert client.get(f"{API}/ai/status", headers=world.admin).json()["image_recognition"]
+    student = auth(client, "TEST7101")
+    created = client.post(
+        f"{API}/declarations",
+        json={
+            "year_id": world.year_id,
+            "catalog_code": "campus_culture_award",
+            "option_code": "college_1",
+            "title": "新生辩论赛一等奖",
+        },
+        headers=student,
+    ).json()
+    client.post(f"{API}/declarations/{created['id']}/submit", headers=student)
+    image = Image.new("RGB", (1050, 350), "white")
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype(str(Path(os.environ["WINDIR"]) / "Fonts/msyh.ttc"), 48)
+    for i, line in enumerate(["活动名称：新生辩论赛", "一等奖：2 分", "计科2501 张三"]):
+        draw.text((36, 18 + 100 * i), line, font=font, fill="black")
+    buffer = io.BytesIO()
+    image.save(buffer, format=file_format, resolution=150)
+    result = _activity_match(
+        client, world, world.admin, f"名单.{file_format.lower()}", buffer.getvalue()
+    )
+    (row,) = result["suggestions"]
+    assert (row["student_username"], row["status"], row["route"]) == (
+        "TEST7101",
+        "consistent",
+        "manual",
+    )
+    assert row["declaration_id"] == created["id"]
+    assert "OCR" in row["reasons"][-1]
+
+
+def test_mixed_pdf_preserves_page_order_and_reports_scan_failures(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from zongce_backend.errors import AppError
+
+    text = SimpleNamespace(extract_text=lambda: "活动名称：测试")
+    scan = MagicMock(images=[{}], mediabox=(0, 0, 200, 200))
+    scan.extract_text.return_value = ""
+    scan.to_image.return_value.original = Image.new("RGB", (20, 20))
+    pdf = MagicMock()
+    pdf.__enter__.return_value.pages = [text, scan, text]
+    monkeypatch.setattr("pdfplumber.open", lambda _data: pdf)
+    with pytest.raises(AppError, match="扫描页"):
+        ai_review._text_of("mixed.pdf", b"", settings)
+    settings.ai_provider = AiProvider.LOCAL
+    monkeypatch.setattr(ai_review, "_ocr", lambda *_args: "计科2501 张三")
+    assert ai_review._text_of("mixed.pdf", b"", settings) == (
+        "活动名称：测试\n计科2501 张三\n活动名称：测试",
+        True,
+    )
+    pdf.__enter__.return_value.pages = [scan] * 9
+    with pytest.raises(AppError, match="最多识别 8 页"):
+        ai_review._text_of("long.pdf", b"", settings)
+    pdf.__enter__.return_value.pages = [text, scan]
+    monkeypatch.setattr(ai_review, "_ocr", lambda *_args: "")
+    with pytest.raises(AppError, match="第 2 页扫描件未识别到文字"):
+        ai_review._text_of("unreadable.pdf", b"", settings)

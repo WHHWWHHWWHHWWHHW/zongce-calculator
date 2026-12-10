@@ -664,7 +664,7 @@ export interface paths {
     put?: never
     /**
      * 上传学院名单，与待审核申报比对（只给建议，不改分）
-     * @description 两种名单：① .xlsx / .csv 表格，表头需含“学号”，等级写在“级别”“等级”“奖项”“名次”等列，context 是对整张表都成立的说明（如“一类赛事”）；② 带文字层的 .pdf 或 .txt 活动获奖名单（活动名称、等级与分值、“班级 姓名”），按班级 + 姓名找学生、按分值定选项，context 为活动默认级别（缺省“院级”）。图片和没有文字层的 PDF 需要 OCR，AI_PROVIDER=none 时返回 400。班级审核员只看到本班学生。
+     * @description 两种名单：① .xlsx / .csv 表格，表头需含“学号”，等级写在“级别”“等级”“奖项”“名次”等列，context 是对整张表都成立的说明（如“一类赛事”）；② 带文字层的 .pdf 或 .txt 活动获奖名单（活动名称、等级与分值、“班级 姓名”），按班级 + 姓名找学生、按分值定选项，context 为活动默认级别（缺省“院级”）。开启本机简体中文 OCR 后可上传 PNG、JPEG 或带扫描页的 PDF。使用 OCR 的名单须核对原件。班级审核员只看到本班学生。
      */
     post: operations['award_match_api_v1_years__year_id__ai_award_match_post']
     delete?: never
@@ -751,7 +751,7 @@ export interface components {
       table_matching: boolean
       /**
        * Image Recognition
-       * @description 图片、扫描件识别（需要 OCR 与大模型）
+       * @description 当前服务可使用本机简体中文 OCR 识别图片与扫描页
        */
       image_recognition: boolean
       /** Fast Track Threshold */

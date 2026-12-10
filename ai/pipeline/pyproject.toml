@@ -5,7 +5,14 @@ description = "AI 辅助审核流水线：表单解析、校验、与申报匹�
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-dependencies = ["pdfplumber>=0.11.10", "pydantic>=2"]
+dependencies = [
+    "pdfplumber>=0.11.10",
+    "pillow>=9.1",
+    "pydantic>=2",
+    "winrt-Windows.Globalization>=4!0; sys_platform == 'win32'",
+    "winrt-Windows.Graphics.Imaging>=4!0; sys_platform == 'win32'",
+    "winrt-Windows.Media.Ocr>=4!0; sys_platform == 'win32'",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13"]

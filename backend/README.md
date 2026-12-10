@@ -22,7 +22,7 @@
 | 申报与审核 | 学生可保存草稿、上传材料、提交或撤回。班级审核员处理本班申报，可通过、驳回或改分。审核写入记录和审计日志。班级审核通过即可进入核算，学院管理员可调整已通过的得分。 | [申报服务](src/zongce_backend/services/declarations.py)、[审核测试](tests/test_declarations.py) |
 | 学院成绩与核算 | 可导入到梦空间的“积分总和”和志愿章的“总章数”。无学号时按班级和姓名唯一匹配，有歧义的行报错。正式核算将学院成绩和审核通过的能力分交给 Decimal 引擎，保存结果与分项明细。 | [学院导入](src/zongce_backend/services/college.py)、[核算](src/zongce_backend/services/scoring.py)、[v1 规则](../rules/ujn-v1.json) |
 | 排名、公示与异议 | 按班级排名，同分并列，支持 Excel 导出、班级公示快照、学生在公示期提出异议、管理员处理。 | [排名](src/zongce_backend/services/ranking.py)、[公示与异议](src/zongce_backend/services/publications.py) |
-| 名单辅助比对 | 可读取 Excel/CSV，以及带文字层的 PDF 或 TXT 活动名单，生成匹配建议。审核人确认后，符合条件的申报逐条走正常审核流程。 | [名单服务](src/zongce_backend/services/ai_review.py)、[解析与匹配](../ai/pipeline/src/zongce_ai/) |
+| 名单辅助比对 | 可读取 Excel/CSV、文字活动名单，也可用 Windows 简体中文 OCR 识别 PNG、JPEG、扫描 PDF，生成匹配建议。使用 OCR 的名单交人工核对原件。 | [名单服务](src/zongce_backend/services/ai_review.py)、[解析与匹配](../ai/pipeline/src/zongce_ai/) |
 
 FastAPI 应用在 [main.py](src/zongce_backend/main.py) 装配。当前 [OpenAPI 契约](../docs/api/openapi.json) 有 40 个路径、45 个 HTTP 操作，含健康检查。数据库使用 SQLAlchemy 2 和 Alembic。本机从[运行说明](../docs/本机运行.md)启动，用合成演示库体验三种角色，API 文档在 `/api/v1/docs`。
 
@@ -49,5 +49,5 @@ Alembic 按系统区域编码读取 [alembic.ini](alembic.ini)。旧配置中的
 | 优先级 | 待完成工作 | 完成条件 |
 | --- | --- | --- |
 | 1 · 完成班级试运行与核对 | 已有一个班 36 人的历史总分回溯。v1 四舍五入与学院表一致 26 人，按截断比较一致 34 人，仍有 1 处差异需查原表。该表缺分项小计。 | 补做分项核对，记录一个班实际使用申报、审核、公示的结果。保留正式舍入口径。见[回溯报告](../docs/reports/backtest-20261021.md)。 |
-| 2 · 接入并评测 OCR / 模型 | 当前用确定性解析处理名单。扫描件、图片和本地或远程模型仍缺实际实现。已有人工抽样工具，尚缺独立标注及人工审核耗时对照。 | 在脱敏样本上分别测识别与匹配准确率、快速通过建议的精确率与召回率，以及同一任务的审核耗时。目前缺少验证“准确率 ≥95%、耗时减少 ≥50%”的实测结果。见[提供方接口](../ai/pipeline/src/zongce_ai/providers.py)和[评测说明](../ai/eval/README.md)。 |
+| 2 · 在独立标注样本上评测 OCR 与匹配 | Windows 本机中文 OCR 已接入，已使用合成的印刷名单验证三种文件格式。已有人工抽样工具，仍需收集有独立标注的样本并记录审核耗时。 | 在脱敏样本上分别测识别与匹配准确率、快速通过建议的精确率与召回率，以及同一任务的审核耗时。目前缺少验证“准确率 ≥95%、耗时减少 ≥50%”的实测结果。见[提供方接口](../ai/pipeline/src/zongce_ai/providers.py)和[评测说明](../ai/eval/README.md)。 |
 | 3 · 部署与结题 | 当前交付方式为本机演示。仓库有环境变量示例和 MySQL 迁移 CI 配置，正式部署、HTTPS、数据库及材料备份恢复演练仍待完成。 | 在选定环境验证部署和恢复，整理用户与部署手册。项目结题另需试运行记录、研究报告、软著与论文成果。仓库中尚无这些成果的完成凭据。 |
