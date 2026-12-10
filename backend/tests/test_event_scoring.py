@@ -1,18 +1,22 @@
 import io
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
+from threading import Barrier
 
+import openpyxl
 import pytest
 import xlrd  # type: ignore[import-untyped]
 import xlwt  # type: ignore[import-untyped]
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend_helpers import API, CATALOG, REPO_ROOT, World, upload, xlsx
 from zongce_backend.errors import AppError
-from zongce_backend.models import AcademicYear
+from zongce_backend.models import AcademicYear, AuditLog, Declaration, ScoreResult
 from zongce_backend.schemas.events import DeductionEntry
 from zongce_backend.services.events import deduction_lines
 from zongce_backend.services.rules import create_rule_version
@@ -133,6 +137,180 @@ def test_event_workflow(client: TestClient, world: World, document_year: str) ->
     assert client.put(ledger, headers=world.admin, json={**change, "revision": 2}).is_success
     compute()
     assert "合计不一致" in str(ready())
+
+
+def test_document_reviews_and_export(
+    client: TestClient, world: World, document_year: str, db: Session
+) -> None:
+    root = document_year
+    cls = {"class_name": "测试B班"}
+    catalog = client.get(root + "/catalog", headers=world.s3).json()
+    service_item = next(i for i in catalog["items"] if i["code"] == "public_service_extra")
+    assert "基础 10 次以外" in service_item["notes"]
+
+    def submit(code: str, **kwargs: object) -> str:
+        created = client.post(
+            f"{API}/declarations",
+            headers=world.s3,
+            json={"year_id": world.year_id, "catalog_code": code, "title": "合成材料", **kwargs},
+        )
+        assert created.is_success, created.text
+        path = f"{API}/declarations/{created.json()['id']}"
+        assert client.post(path + "/submit", headers=world.s3).is_success
+        return path + "/review"
+
+    def review(url: str, action: str = "approve", **kwargs: object) -> int:
+        return client.post(
+            url, headers=world.admin, json={"action": action, "reason": "复核合成原件", **kwargs}
+        ).status_code
+
+    def load(rows: list[list[object]]) -> None:
+        assert client.post(
+            root + "/college-data/import",
+            headers=world.admin,
+            files=upload("合成.xlsx", xlsx(rows)),
+        ).is_success
+
+    def compute() -> dict[str, object]:
+        assert client.post(root + "/scores/compute", json=cls, headers=world.admin).is_success
+        row: dict[str, object] = client.get(root + "/scores", headers=world.s3).json()[0]
+        return row
+
+    dorm = submit("dorm_inspection", option_code="above_90")
+    service = submit("public_service_extra", quantity=2)
+    assert review(dorm) == 400
+    load(
+        [
+            [
+                "学号",
+                "学年平均学分绩点",
+                "政治素养",
+                "品德修养",
+                "纪律观念",
+                "诚信评价",
+                "第二课堂",
+                "公益劳动",
+                "体测",
+                "宿舍检查",
+            ],
+            ["TEST0101", 3, 8, 8, 5, 4, 9.5, 8, 60, 89],
+        ]
+    )
+    assert review(dorm) == 400
+    assert review(service) == 400
+    load([["学号", "公益劳动", "宿舍检查"], ["TEST0101", 12, 90]])
+    assert review(dorm, "adjust", score="8") == 400
+    assert review(dorm) == 200
+    # 旧系统已批准的错分，升级后也需重新检查。
+    stale = db.get(Declaration, int(dorm.split("/")[-2]))
+    assert stale is not None
+    stale.approved_score = Decimal(8)
+    db.commit()
+    provisional = compute()
+    assert provisional["ability_total"] == "0.0000"
+    assert "应计" in str(provisional["issues"])
+    assert review(dorm, "adjust", facts={"option_code": "above_90"}) == 200
+    duplicate = submit("dorm_inspection", option_code="above_90")
+    assert review(duplicate) == 400
+    assert review(duplicate, "reject") == 200
+    load([["学号", "公益劳动"], ["TEST0101", 11], ["TEST0101", 12]])
+    assert review(service) == 400
+    load([["学号", "公益劳动"], ["TEST0101", 12]])
+    assert review(service) == 200
+    assert review(service) == 200
+    extra = submit("public_service_extra", quantity=1)
+    assert review(extra) == 400
+    assert review(extra, "reject") == 200
+    race = submit("competition", option_code="college_1")
+    assert review(race, "adjust", score="40", event_key="A", work_key="A") == 400
+    assert (
+        review(race, "adjust", facts={"option_code": "c1_national_1"}, event_key="A", work_key="A")
+        == 200
+    )
+    assert (
+        review(submit("competition", option_code="c2_national_3"), event_key="B", work_key="B")
+        == 200
+    )
+    entry = db.scalar(select(AuditLog).where(AuditLog.action == "declaration.correct_facts"))
+    assert entry
+    assert entry.before
+    assert "college_1" in entry.before
+    assert entry.after
+    assert "c1_national_1" in entry.after
+    snap = compute()
+    # 旧库在该列写封顶前的数值。读取历史快照应使用当时实际计入的引擎分项。
+    snapshot = db.scalar(select(ScoreResult).where(ScoreResult.year_id == world.year_id))
+    assert snapshot
+    snapshot.ability_total = Decimal(58)
+    db.commit()
+    snap = client.get(root + "/scores", headers=world.s3).json()[0]
+    assert snap["ability_approved_total"] == "58.0000"
+    assert snap["ability_total"] == "50.0000"
+    export = client.get(root + "/rankings/export", headers=world.admin, params=cls)
+    assert export.is_success, export.text[:400] if not export.is_success else ""
+    sheet = openpyxl.load_workbook(io.BytesIO(export.content)).worksheets[0]
+    cells = dict(zip((c.value for c in sheet[1]), sheet[2], strict=True))
+    assert cells["能力分审核合计"].value == 58
+    assert cells["能力分实际计入"].value == 50
+    load([["学号", "公益劳动", "宿舍检查"], ["TEST0101", 8, 89]])
+    snap = compute()
+    assert "公益劳动" in str(snap["issues"])
+    assert "宿舍" in str(snap["issues"])
+    assert client.get(root + "/rankings/export", headers=world.admin, params=cls).status_code == 409
+    load([["学号", "综合素质总分"], ["TEST0101", 80]])
+    direct = compute()
+    assert direct["ability_total"] == "0.0000"
+    assert direct["ability_approved_total"] == "58.0000"
+
+
+def test_competing_service_reviews(client: TestClient, world: World, document_year: str) -> None:
+    load = client.post(
+        document_year + "/college-data/import",
+        headers=world.admin,
+        files=upload("合成.xlsx", xlsx([["学号", "公益劳动"], ["TEST0101", 11]])),
+    )
+    assert load.is_success
+    ids = []
+    for title in ("活动甲", "活动乙"):
+        created = client.post(
+            f"{API}/declarations",
+            headers=world.s3,
+            json={
+                "year_id": world.year_id,
+                "catalog_code": "public_service_extra",
+                "quantity": 1,
+                "title": title,
+            },
+        )
+        url = f"{API}/declarations/{created.json()['id']}"
+        assert client.post(url + "/submit", headers=world.s3).is_success
+        ids.append(url)
+    start = Barrier(2)
+
+    def approve(url: str) -> int:
+        start.wait(timeout=8)
+        return client.post(
+            url + "/review", headers=world.admin, json={"action": "approve", "reason": "核实活动"}
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        assert sorted(workers.map(approve, ids)) == [200, 400]
+
+
+def test_document_discretionary_bounds(
+    client: TestClient, world: World, document_year: str
+) -> None:
+    data = {"year_id": world.year_id, "catalog_code": "national_arts_sports", "title": "合成比赛"}
+    created = client.post(f"{API}/declarations", headers=world.s3, json=data)
+    url = f"{API}/declarations/{created.json()['id']}"
+    assert client.post(url + "/submit", headers=world.s3).is_success
+    for score, status in [("9", 400), ("21", 400), ("26", 400), ("20", 200), ("25", 200)]:
+        answer = client.post(
+            url + "/review",
+            headers=world.admin,
+            json={"action": "adjust", "score": score, "reason": "核实赛事名次或破纪录证明"},
+        )
+        assert answer.status_code == status
 
 
 def _school_template() -> bytes:

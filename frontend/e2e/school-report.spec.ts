@@ -1,20 +1,17 @@
-import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 import { ADMIN, ADMIN_PASSWORD, API } from './constants'
-import { apiLogin, csv, uiLogin } from './helpers'
+import { apiLogin, csv, documentRules, uiLogin } from './helpers'
 
 test('在附件一台账录入三查和处分，重算后按原件导出附件三', async ({ page, request }) => {
   const headers = await apiLogin(request)
-  const rule = JSON.parse(readFileSync('../rules/ujn-2020-023.json', 'utf8'))
-  const version = await request.post(`${API}/rules`, { headers, data: { content: rule } })
-  expect(version.ok()).toBeTruthy()
+  const version = await documentRules(request, headers)
   const cls = '测试台账班'
   const username = 'TEST0997'
   const yearName = '2024-2025'
   const res = await request.post(`${API}/years`, {
     headers,
-    data: { name: yearName, rule_version_id: (await version.json()).id },
+    data: { name: yearName, rule_version_id: version },
   })
   expect(res.ok()).toBeTruthy()
   const root = `${API}/years/${(await res.json()).id}`

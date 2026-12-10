@@ -89,7 +89,9 @@ def _record_value(record: CollegeRecord) -> MoralValue:
     return record.value
 
 
-def _ability(db: Session, year: AcademicYear, student: User) -> tuple[Decimal, dict[str, Any]]:
+def _ability(
+    db: Session, year: AcademicYear, student: User, records: dict[ScoreField, CollegeRecord]
+) -> tuple[Decimal, dict[str, Any]]:
     declarations = list(
         db.scalars(
             select(Declaration)
@@ -101,9 +103,13 @@ def _ability(db: Session, year: AcademicYear, student: User) -> tuple[Decimal, d
             .order_by(Declaration.id)
         )
     )
-    rows, _ = events.score_rows(year, declarations)
+    rows, _ = events.score_rows(
+        year, declarations, {field: r.value for field, r in records.items()}
+    )
     scored = [
-        (row["catalog_code"], Decimal(row["score"])) for row in rows if "superseded_by" not in row
+        (row["catalog_code"], Decimal(row["score"]))
+        for row in rows
+        if "superseded_by" not in row and "review_issue" not in row
     ]
     if year.rule_version.ability_catalog is None:
         total = sum((s for _, s in scored), Decimal(0))
@@ -120,7 +126,7 @@ def _ability(db: Session, year: AcademicYear, student: User) -> tuple[Decimal, d
 
 def _student_input(
     db: Session, year: AcademicYear, student: User
-) -> tuple[ScoreInput, Decimal, dict[str, Any]]:
+) -> tuple[ScoreInput, dict[str, Any]]:
     records = {
         r.field: r
         for r in db.scalars(
@@ -141,7 +147,7 @@ def _student_input(
     for issue in open_issues:
         if issue.field is not None:
             records.pop(ScoreField(issue.field), None)
-    ability, ability_detail = _ability(db, year, student)
+    ability, ability_detail = _ability(db, year, student, records)
 
     def value(field: ScoreField) -> Decimal | None:
         record = records.get(field)
@@ -183,7 +189,6 @@ def _student_input(
     flags = [i.field for i in open_issues if quality_direct is None or i.field == ScoreField.GPA]
     return (
         score_input,
-        ability,
         {
             "inputs": inputs,
             "ability": ability_detail,
@@ -228,7 +233,7 @@ def compute_year(
         query = query.where(User.class_name == class_name)
     computed = changed = 0
     for student in db.scalars(query):
-        score_input, ability, detail = _student_input(db, year, student)
+        score_input, detail = _student_input(db, year, student)
         result = calculate(score_input, ruleset)
         detail.update(rules={"id": ruleset.id, "version": ruleset.version}, items=_items(result))
         stored = db.scalar(
@@ -246,7 +251,11 @@ def compute_year(
         stored.quality_total = result.quality_total
         stored.moral_total = result.moral_total
         stored.competence_total = result.competence_total
-        stored.ability_total = ability
+        stored.ability_total = (
+            result.item(ruleset.competence.ability.id).score
+            if score_input.quality_mode == "detail"
+            else Decimal(0)
+        )
         stored.detail = detail
         stored.computed_at = utcnow()
         stored.computed_by = actor.id

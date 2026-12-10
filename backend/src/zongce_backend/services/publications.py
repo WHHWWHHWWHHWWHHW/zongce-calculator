@@ -57,7 +57,7 @@ def create(
     if not results:
         raise AppError("该班级还没有核算结果，请先核算")
     require_ready(db, year, data.class_name)
-    rows = rank(results)
+    rows = rank(results, year)
     now = utcnow()
     publication = Publication(
         year_id=year.id,

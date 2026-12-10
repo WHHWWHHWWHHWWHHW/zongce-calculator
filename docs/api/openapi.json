@@ -3071,6 +3071,76 @@
         ],
         "title": "AuditLogOut"
       },
+      "AwardFacts": {
+        "properties": {
+          "option_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Code"
+          },
+          "team_size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Size"
+          },
+          "team_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Position"
+          },
+          "concurrent_rank": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concurrent Rank"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          }
+        },
+        "type": "object",
+        "title": "AwardFacts"
+      },
       "AwardMatchResult": {
         "properties": {
           "catalog_code": {
@@ -3670,15 +3740,6 @@
       },
       "DeclarationCreate": {
         "properties": {
-          "year_id": {
-            "type": "integer",
-            "title": "Year Id"
-          },
-          "catalog_code": {
-            "type": "string",
-            "maxLength": 64,
-            "title": "Catalog Code"
-          },
           "option_code": {
             "anyOf": [
               {
@@ -3690,18 +3751,6 @@
               }
             ],
             "title": "Option Code"
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title"
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 5000,
-            "title": "Description",
-            "default": ""
           },
           "team_size": {
             "anyOf": [
@@ -3754,6 +3803,27 @@
               }
             ],
             "title": "Quantity"
+          },
+          "year_id": {
+            "type": "integer",
+            "title": "Year Id"
+          },
+          "catalog_code": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Catalog Code"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000,
+            "title": "Description",
+            "default": ""
           },
           "claimed_score": {
             "anyOf": [
@@ -4041,31 +4111,6 @@
             ],
             "title": "Option Code"
           },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 5000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
           "team_size": {
             "anyOf": [
               {
@@ -4117,6 +4162,31 @@
               }
             ],
             "title": "Quantity"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           },
           "claimed_score": {
             "anyOf": [
@@ -4953,6 +5023,17 @@
       },
       "RankRow": {
         "properties": {
+          "ability_approved_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ability Approved Total"
+          },
           "rank": {
             "type": "integer",
             "title": "Rank"
@@ -5169,6 +5250,16 @@
       },
       "ReviewRequest": {
         "properties": {
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AwardFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "event_key": {
             "anyOf": [
               {
@@ -5417,6 +5508,17 @@
       },
       "StoredScoreOut": {
         "properties": {
+          "ability_approved_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ability Approved Total"
+          },
           "issues": {
             "items": {
               "type": "string"

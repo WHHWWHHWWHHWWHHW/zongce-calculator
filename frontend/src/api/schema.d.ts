@@ -918,6 +918,19 @@ export interface components {
        */
       created_at: string
     }
+    /** AwardFacts */
+    AwardFacts: {
+      /** Option Code */
+      option_code?: string | null
+      /** Team Size */
+      team_size?: number | null
+      /** Team Position */
+      team_position?: number | null
+      /** Concurrent Rank */
+      concurrent_rank?: number | null
+      /** Quantity */
+      quantity?: number | null
+    }
     /** AwardMatchResult */
     AwardMatchResult: {
       /** Catalog Code */
@@ -1138,19 +1151,8 @@ export interface components {
     }
     /** DeclarationCreate */
     DeclarationCreate: {
-      /** Year Id */
-      year_id: number
-      /** Catalog Code */
-      catalog_code: string
       /** Option Code */
       option_code?: string | null
-      /** Title */
-      title: string
-      /**
-       * Description
-       * @default
-       */
-      description: string
       /** Team Size */
       team_size?: number | null
       /** Team Position */
@@ -1159,6 +1161,17 @@ export interface components {
       concurrent_rank?: number | null
       /** Quantity */
       quantity?: number | null
+      /** Year Id */
+      year_id: number
+      /** Catalog Code */
+      catalog_code: string
+      /** Title */
+      title: string
+      /**
+       * Description
+       * @default
+       */
+      description: string
       /** Claimed Score */
       claimed_score?: string | null
     }
@@ -1223,10 +1236,6 @@ export interface components {
     DeclarationUpdate: {
       /** Option Code */
       option_code?: string | null
-      /** Title */
-      title?: string | null
-      /** Description */
-      description?: string | null
       /** Team Size */
       team_size?: number | null
       /** Team Position */
@@ -1235,6 +1244,10 @@ export interface components {
       concurrent_rank?: number | null
       /** Quantity */
       quantity?: number | null
+      /** Title */
+      title?: string | null
+      /** Description */
+      description?: string | null
       /** Claimed Score */
       claimed_score?: string | null
     }
@@ -1493,6 +1506,8 @@ export interface components {
     }
     /** RankRow */
     RankRow: {
+      /** Ability Approved Total */
+      ability_approved_total?: string | null
       /** Rank */
       rank: number
       /** Class Name */
@@ -1558,6 +1573,7 @@ export interface components {
     }
     /** ReviewRequest */
     ReviewRequest: {
+      facts?: components['schemas']['AwardFacts'] | null
       /** Event Key */
       event_key?: string | null
       /** Work Key */
@@ -1657,6 +1673,8 @@ export interface components {
     }
     /** StoredScoreOut */
     StoredScoreOut: {
+      /** Ability Approved Total */
+      ability_approved_total?: string | null
       /** Issues */
       issues: string[]
       /** Student Username */

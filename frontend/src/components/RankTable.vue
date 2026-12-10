@@ -19,6 +19,20 @@ defineProps<{ rows: Schemas['RankRow'][]; showClass?: boolean }>()
     <el-table-column label="综合能力" min-width="90" class-name="score">
       <template #default="{ row }">{{ scoreText(row.competence_total) }}</template>
     </el-table-column>
+    <template v-if="rows.some((row) => row.ability_approved_total != null)">
+      <el-table-column
+        prop="ability_approved_total"
+        label="能力分审核合计"
+        min-width="130"
+        class-name="score"
+      />
+      <el-table-column
+        prop="ability_total"
+        label="能力分实际计入"
+        min-width="130"
+        class-name="score"
+      />
+    </template>
     <el-table-column prop="quality_total" label="综合素质" min-width="90" class-name="score" />
   </el-table>
 </template>

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from .. import audit
 from ..catalog import identity_scope, suggested_score
 from ..config import Settings
+from ..db import begin_score_snapshot
 from ..errors import AppError, ForbiddenError, NotFoundError
 from ..models import (
     AcademicYear,
@@ -22,9 +23,9 @@ from ..models import (
     YearStatus,
     utcnow,
 )
-from ..schemas.declarations import DeclarationCreate, DeclarationUpdate, ReviewRequest
+from ..schemas.declarations import AwardFacts, DeclarationCreate, DeclarationUpdate, ReviewRequest
 from ..storage import FileStorage
-from . import events
+from . import ability_review, events
 from .rules import catalog_of
 from .years import get_year, require_not_closed
 
@@ -274,7 +275,18 @@ def delete_evidence(db: Session, user: User, evidence_id: int, storage: FileStor
 
 
 def review(db: Session, reviewer: User, declaration_id: int, req: ReviewRequest) -> Declaration:
-    d = _viewable(db, reviewer, declaration_id)
+    begin_score_snapshot(db, write=True)
+    student_id = db.scalar(select(Declaration.student_id).where(Declaration.id == declaration_id))
+    # 同一个学生的审核串行，以免两笔审核同时占用相同的年度余额。
+    db.scalar(select(User.id).where(User.id == student_id).with_for_update())
+    d = db.scalar(
+        select(Declaration)
+        .where(Declaration.id == declaration_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if d is None or not can_view(reviewer, d):
+        raise NotFoundError("申报不存在")
     year = get_year(db, d.year_id)
     require_not_closed(year)
     if d.student_id == reviewer.id:
@@ -287,6 +299,19 @@ def review(db: Session, reviewer: User, declaration_id: int, req: ReviewRequest)
     if d.status not in (DeclarationStatus.SUBMITTED, DeclarationStatus.APPROVED):
         raise AppError("只能审核已提交或已通过的申报")
 
+    document = year.rule_version.rule_id == events.DOCUMENT
+    original = AwardFacts.model_validate(d)
+    facts = original
+    expected: Decimal | None = None
+    if req.facts is not None:
+        if not document or req.action != ReviewAction.ADJUST:
+            raise AppError("仅在 023 号规则的更正审核中修改申报事实")
+        facts = original.model_copy(update=req.facts.model_dump(exclude_unset=True))
+    if document and req.action != ReviewAction.REJECT:
+        expected = ability_review.prescribed(catalog_of(year.rule_version), d.catalog_code, facts)
+        if req.facts is not None and expected is None:
+            raise AppError("酌情项目请填写核定分和依据")
+
     after: Decimal | None
     if req.action == ReviewAction.REJECT:
         if req.score is not None:
@@ -295,23 +320,28 @@ def review(db: Session, reviewer: User, declaration_id: int, req: ReviewRequest)
     elif req.action == ReviewAction.APPROVE:
         if req.score is not None:
             raise AppError("直接通过时不填写分数；需要改分请选择“改分”")
-        after = d.suggested_score if d.suggested_score is not None else d.claimed_score
+        after = expected if document else d.suggested_score
+        if after is None:
+            after = d.claimed_score
         if after is None:
             raise AppError("该申报没有建议分或申报分，请选择“改分”并填写分数")
         status = DeclarationStatus.APPROVED
     else:
-        if req.score is None:
+        after = Decimal(req.score) if req.score is not None else expected
+        if after is None:
             raise AppError("改分必须填写分数")
-        after, status = Decimal(req.score), DeclarationStatus.APPROVED
+        status = DeclarationStatus.APPROVED
 
-    if after is not None:
+    if after is not None and document:
+        ability_review.check_review(db, d, catalog_of(year.rule_version), facts, after)
+    elif after is not None:
         item = catalog_of(year.rule_version).item(d.catalog_code)
         low = None if item.min_score is None else Decimal(item.min_score)
         high = None if item.max_score is None else Decimal(item.max_score)
         if (low is not None and after < low) or (high is not None and after > high):
             raise AppError(f"“{item.name}”的分数应在 {item.min_score}–{item.max_score} 之间")
 
-    scope = identity_scope(d.catalog_code) if year.rule_version.rule_id == events.DOCUMENT else None
+    scope = identity_scope(d.catalog_code) if document else None
     if after is not None and scope:
         event_key = req.event_key or d.event_key
         work_key = (req.work_key or d.work_key) if scope == "competition" else None
@@ -330,6 +360,21 @@ def review(db: Session, reviewer: User, declaration_id: int, req: ReviewRequest)
             )
             d.event_key, d.work_key = event_key, work_key
 
+    if facts != original:
+        audit.record(
+            db,
+            actor=reviewer,
+            action="declaration.correct_facts",
+            entity_type="declaration",
+            entity_id=d.id,
+            before=original.model_dump(),
+            after=facts.model_dump(),
+            reason=req.reason,
+        )
+        for key, value in facts.model_dump().items():
+            setattr(d, key, value)
+    if document and after is not None:
+        d.suggested_score = expected
     before = d.approved_score
     d.approved_score, d.status = after, status
     d.reviewer_id, d.reviewed_at = reviewer.id, utcnow()

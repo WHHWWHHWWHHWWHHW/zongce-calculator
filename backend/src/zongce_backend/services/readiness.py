@@ -157,10 +157,14 @@ def check(
                 issues.append(flagged[f])
         if not direct and student.id in pending:
             issues.append("能力分申报待审核")
-        rows, duplicates = events.score_rows(year, approved[student.id])
+        rows, award_issues = events.score_rows(
+            year,
+            approved[student.id],
+            {field: r.value for field, r in current.items() if field not in flagged},
+        )
         register = registers.get(student.id)
         if not direct and year.rule_version.rule_id == events.DOCUMENT:
-            issues.extend(duplicates)
+            issues.extend(award_issues)
             reported = current.get(ScoreField.MORAL_DEDUCTION)
             if reported and reported.value is not None:
                 if not register and reported.value > 0:

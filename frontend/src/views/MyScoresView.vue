@@ -24,6 +24,7 @@ type AwardRow = {
   score: string
   event_key?: string
   work_key?: string
+  review_issue?: string
   superseded_by?: number[]
 }
 const awards = computed(
@@ -85,7 +86,15 @@ watch(() => years.selectedId, load, { immediate: true })
         <el-descriptions-item label="综合能力表现">
           {{ scoreText(score.competence_total) }}
         </el-descriptions-item>
-        <el-descriptions-item label="其中能力分">{{ score.ability_total }}</el-descriptions-item>
+        <el-descriptions-item label="能力分审核合计">{{
+          scoreText(score.ability_approved_total)
+        }}</el-descriptions-item>
+        <el-descriptions-item label="能力分实际计入"
+          >{{ score.ability_total
+          }}<span v-if="score.competence_total === null"
+            >（已直接录入净分）</span
+          ></el-descriptions-item
+        >
       </el-descriptions>
       <p class="muted">核算时间：{{ formatTime(score.computed_at) }}</p>
       <h3>计分明细</h3>
@@ -97,6 +106,7 @@ watch(() => years.selectedId, load, { immediate: true })
             申报 #{{ row.id }} · 审核 {{ row.score }} 分
             <span v-if="row.event_key"> · {{ row.event_key }}</span
             ><span v-if="row.work_key"> · {{ row.work_key }}</span>
+            <span v-if="row.review_issue"> · 暂缓计入：{{ row.review_issue }}</span>
             <span v-if="row.superseded_by">
               · 重复项目，取申报 #{{ row.superseded_by.join('、#') }}</span
             >

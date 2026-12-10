@@ -162,6 +162,7 @@ class ResolveImportIssue(ApiModel):
 
 
 class StoredScoreOut(ApiModel):
+    ability_approved_total: str | None = None
     issues: list[str]
     student_username: str
     student_name: str
@@ -178,6 +179,7 @@ class StoredScoreOut(ApiModel):
 
 
 class RankRow(ApiModel):
+    ability_approved_total: str | None = None
     rank: int
     class_name: str | None
     username: str

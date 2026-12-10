@@ -38,6 +38,7 @@ const dialog = reactive({
   action: 'approve' as Action,
   target: null as Declaration | null,
   score: '',
+  facts: {} as Schemas['AwardFacts'],
   eventKey: '',
   workKey: '',
   reason: '',
@@ -79,11 +80,25 @@ const isSelf = (d: Declaration) => d.student_id === auth.user?.id
 const canReview = (d: Declaration) =>
   !isSelf(d) && (d.status === 'submitted' || (d.status === 'approved' && isAdmin.value))
 
+function fixedItem(d: Declaration | null) {
+  if (!d || years.selected?.rule_code !== 'ujn-2020-023') return undefined
+  const item = findItem(catalog.value, d.catalog_code)
+  return item?.scoring === 'manual' ? undefined : item
+}
+const editing = computed(() => dialog.action === 'adjust' && fixedItem(dialog.target))
+
 function open(d: Declaration, action: Action): void {
   Object.assign(dialog, {
     open: true,
     action,
     target: d,
+    facts: {
+      option_code: d.option_code,
+      quantity: d.quantity,
+      team_size: d.team_size,
+      team_position: d.team_position,
+      concurrent_rank: d.concurrent_rank,
+    },
     score: '',
     reason: '',
     eventKey: d.event_key ?? '',
@@ -98,7 +113,7 @@ async function confirm(): Promise<void> {
     ElMessage.warning('请填写理由')
     return
   }
-  if (dialog.action === 'adjust' && !dialog.score.trim()) {
+  if (dialog.action === 'adjust' && !editing.value && !dialog.score.trim()) {
     ElMessage.warning('请填写改后的分数')
     return
   }
@@ -112,7 +127,16 @@ async function confirm(): Promise<void> {
           event_key: dialog.eventKey || null,
           work_key: dialog.workKey || null,
           reason: dialog.reason,
-          score: dialog.action === 'adjust' ? dialog.score.trim() : null,
+          facts: editing.value
+            ? {
+                option_code: dialog.facts.option_code ?? null,
+                quantity: dialog.facts.quantity ?? null,
+                team_size: dialog.facts.team_size ?? null,
+                team_position: dialog.facts.team_position ?? null,
+                concurrent_rank: dialog.facts.concurrent_rank ?? null,
+              }
+            : null,
+          score: dialog.action === 'adjust' && !editing.value ? dialog.score.trim() : null,
         },
       }),
     )
@@ -233,11 +257,14 @@ async function confirm(): Promise<void> {
             >
               通过
             </el-button>
-            <el-button link type="warning" @click="open(row as Declaration, 'adjust')"
-              >改分</el-button
-            >
+            <el-button link type="warning" @click="open(row as Declaration, 'adjust')">{{
+              fixedItem(row as Declaration) ? '核定档次或数量' : '改分'
+            }}</el-button>
             <el-button
-              v-if="row.status === 'submitted'"
+              v-if="
+                row.status === 'submitted' ||
+                (isAdmin && years.selected?.rule_code === 'ujn-2020-023')
+              "
               link
               type="danger"
               @click="open(row as Declaration, 'reject')"
@@ -252,7 +279,11 @@ async function confirm(): Promise<void> {
 
     <EvidenceDialog v-model="evidenceOpen" :declaration="evidenceOf" :editable="false" />
 
-    <el-dialog v-model="dialog.open" :title="ACTIONS[dialog.action]" width="480px">
+    <el-dialog
+      v-model="dialog.open"
+      :title="editing ? '核定申报事实' : ACTIONS[dialog.action]"
+      width="480px"
+    >
       <el-form label-width="80px" @submit.prevent="confirm">
         <el-form-item v-if="dialog.target" label="申报">
           {{ dialog.target.student_name }} · {{ dialog.target.title }}
@@ -261,7 +292,44 @@ async function confirm(): Promise<void> {
           {{ dialog.target?.suggested_score ?? dialog.target?.claimed_score ?? '—' }}
           <span class="muted">（建议分，无建议分时取申报分）</span>
         </el-form-item>
-        <el-form-item v-if="dialog.action === 'adjust'" label="改为" required>
+        <template v-if="editing">
+          <el-form-item v-if="editing.options?.length" label="核定档次" required>
+            <el-select v-model="dialog.facts.option_code" aria-label="核定档次">
+              <el-option
+                v-for="opt in editing.options"
+                :key="opt.code"
+                :label="opt.name"
+                :value="opt.code"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="editing.scoring === 'per_unit'" label="核定数量" required>
+            <el-input-number v-model="dialog.facts.quantity" :min="1" :max="1000" :precision="0" />
+          </el-form-item>
+          <template v-if="editing.team">
+            <el-form-item label="团队人数"
+              ><el-input-number v-model="dialog.facts.team_size" :min="1" :max="100" :precision="0"
+            /></el-form-item>
+            <el-form-item label="本人位次"
+              ><el-input-number
+                v-model="dialog.facts.team_position"
+                :min="1"
+                :max="100"
+                :precision="0"
+            /></el-form-item>
+          </template>
+          <el-form-item v-if="editing.concurrent" label="兼任顺序"
+            ><el-input-number
+              v-model="dialog.facts.concurrent_rank"
+              :min="1"
+              :max="catalog?.concurrent_coefficients.length"
+              :precision="0"
+          /></el-form-item>
+          <p class="muted">
+            保存时按核定事实重新计算分值。公益劳动和宿舍均分会核对本学年学院成绩。
+          </p>
+        </template>
+        <el-form-item v-else-if="dialog.action === 'adjust'" label="改为" required>
           <el-input v-model="dialog.score" placeholder="如 3" style="max-width: 160px" />
         </el-form-item>
         <template

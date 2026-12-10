@@ -2,27 +2,27 @@
 
 济南大学综合测评项目的平台开发分支，包含学生申报、人工审核、规则核算、排名公示，以及学院名单辅助比对。
 
-本分支 `codex/platform-readme-rules` 基于本地 `m5/rules-v2-engine`（`83b0d1d`）整理，保留完整开发历史。本 README 专门说明平台；使用历史 v1 连续积分规则预估时，可直接打开 [zongce-calculator.html](./zongce-calculator.html)，其说明保留在 [main 分支](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/tree/main)。
+平台开发分支为 `feat/document-2020-023`，请从[后端交接文档](./backend/README.md)开始。使用历史 v1 连续积分规则预估时，可直接打开 [zongce-calculator.html](./zongce-calculator.html)，其说明保留在 [main 分支](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/tree/main)。
 
 ## 当前实现与边界
 
 | 模块 | 已有实现 | 边界 / 待办 |
 | --- | --- | --- |
-| 计分引擎 | 独立 Python 包、Decimal、规则版本、计分明细、黄金用例与 legacy 对拍 | v1 与 v2 按学年绑定，预估和核算共用所选版本 |
+| 计分引擎 | 独立 Python 包、Decimal、规则版本、计分明细、黄金用例与 legacy 对拍 | 023 号规则、历史 v1 与 v2 按学年绑定，预估和核算共用所选版本 |
 | 学生端 | 登录与首次改密、能力分申报、证明材料、成绩与预估、公示与异议 | 账号由管理员导入，不是学校统一认证 |
 | 审核与管理 | 本班申报审核、学院成绩导入、核算、排名、Excel 导出、审计 | 同分排名为 1、2、2、4；任何审核人均不能自审 |
 | 辅助比对 | Excel / CSV、文字活动名单，及 Windows 本机简体中文 OCR 识别的图片与扫描 PDF | 经 OCR 的名单需核对原件；启用方法见[本机运行](./docs/本机运行.md#9-回溯测试与名单比对) |
 | 回溯测试 | 对照官方成绩、比较舍入口径、统计报告与本机明细 | 历史报告不等于正式试运行验收通过 |
 | 运行方式 | 合成演示库、后端提供前端页面、SQLite 开发、MySQL 迁移 CI | 暂以本机运行为主；Docker Compose、HTTPS、备份恢复部署尚未完成 |
 
-AI 默认配置为 `ZONGCE_AI_PROVIDER=none`，当前主要依靠表格解析与规则匹配。`local` / `remote` 是预留接口，设置环境变量不会自动获得模型能力。准确率和节时指标须经人工标注与独立评测，不能用合成测试结果替代。
+AI 默认配置为 `ZONGCE_AI_PROVIDER=none`，当前主要依靠表格解析与规则匹配。设置 `local` 可在安装简体中文识别语言的 Windows 本机启用 OCR。准确率和节时指标须经人工标注与独立评测，不能用合成测试结果替代。
 
 ## 本机快速体验
 
 准备 **Python 3.11+（可由 uv 管理）**、**uv**、**Node.js 22（与 CI 一致）**、**pnpm 9.15.9（项目锁定版本）**。
 
 ```bash
-git clone --branch codex/platform-readme-rules https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator.git
+git clone --branch feat/document-2020-023 https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator.git
 cd zongce-calculator
 bash scripts/local-demo.sh
 ```
@@ -77,7 +77,7 @@ pnpm dev
 | 目录 / 文件 | 用途 |
 | --- | --- |
 | `engine/` | 无 IO 的纯计分包 zongce_engine |
-| `rules/` | 计分 JSON Schema、v1 与 v2 学年规则、能力分申报目录 |
+| `rules/` | 计分 JSON Schema、023 号规则及历史学年规则、能力分申报目录 |
 | `backend/` | FastAPI、SQLAlchemy、Alembic、命令行 zongce |
 | `frontend/` | Vue 3、TypeScript、Element Plus、Pinia、Playwright |
 | `ai/pipeline/` / `ai/eval/` | 解析匹配、脱敏、评测与人工抽样工具 |

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 
 import { ADMIN, ADMIN_PASSWORD, API } from './constants'
-import { apiLogin, pick, uiLogin } from './helpers'
+import { apiLogin, documentRules, pick, uiLogin } from './helpers'
 
 test('同一组积分按所选学年的规则预估', async ({ request, page }) => {
   const headers = await apiLogin(request)
@@ -14,15 +14,11 @@ test('同一组积分按所选学年的规则预估', async ({ request, page }) 
     data: { content: JSON.parse(readFileSync('../rules/ujn-v2.json', 'utf8')) },
   })
   expect(v2.ok()).toBeTruthy()
-  const document = await request.post(`${API}/rules`, {
-    headers,
-    data: { content: JSON.parse(readFileSync('../rules/ujn-2020-023.json', 'utf8')) },
-  })
-  expect(document.ok()).toBeTruthy()
+  const document = await documentRules(request, headers)
   for (const [name, rule_version_id] of [
     ['2000-2001', v1.id],
     ['2001-2002', (await v2.json()).id],
-    ['2002-2003', (await document.json()).id],
+    ['2002-2003', document],
   ]) {
     const response = await request.post(`${API}/years`, {
       headers,

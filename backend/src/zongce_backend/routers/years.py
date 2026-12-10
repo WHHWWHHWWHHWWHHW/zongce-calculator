@@ -17,6 +17,7 @@ from ..schemas.years import (
 )
 from ..services import rules as rule_service
 from ..services import years as service
+from ..services.events import DOCUMENT
 
 router = APIRouter(tags=["规则与学年"])
 
@@ -71,4 +72,16 @@ def set_status(year_id: int, body: YearStatusUpdate, admin: AdminUser, db: DbSes
 )
 def year_catalog(year_id: int, _: CurrentUser, db: DbSession) -> AbilityCatalog:
     year = service.get_year(db, year_id)
-    return rule_service.catalog_of(year.rule_version)
+    catalog = rule_service.catalog_of(year.rule_version)
+    if year.rule_version.rule_id != DOCUMENT:
+        return catalog
+    # 历史学年共用原目录。只在 023 学年的申报界面说明已经核定的起算线。
+    items = [
+        item.model_copy(
+            update={"notes": "只填写本学年基础 10 次以外的公益劳动次数，累计最高计入 5 分。"}
+        )
+        if item.code == "public_service_extra"
+        else item
+        for item in catalog.items
+    ]
+    return catalog.model_copy(update={"items": items})

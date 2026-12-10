@@ -12,27 +12,25 @@ from .events import EventKey
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
-class DeclarationCreate(ApiModel):
-    year_id: int
-    catalog_code: str = Field(max_length=64)
+class AwardFacts(ApiModel):
     option_code: str | None = Field(default=None, max_length=64)
-    title: Title
-    description: str = Field(default="", max_length=5000)
     team_size: int | None = Field(default=None, ge=1, le=100)
     team_position: int | None = Field(default=None, ge=1, le=100)
     concurrent_rank: int | None = Field(default=None, ge=1, le=10)
     quantity: int | None = Field(default=None, ge=1, le=1000)
+
+
+class DeclarationCreate(AwardFacts):
+    year_id: int
+    catalog_code: str = Field(max_length=64)
+    title: Title
+    description: str = Field(default="", max_length=5000)
     claimed_score: NonNegativeDecimalStr | None = None
 
 
-class DeclarationUpdate(ApiModel):
-    option_code: str | None = Field(default=None, max_length=64)
+class DeclarationUpdate(AwardFacts):
     title: Title | None = None
     description: str | None = Field(default=None, max_length=5000)
-    team_size: int | None = Field(default=None, ge=1, le=100)
-    team_position: int | None = Field(default=None, ge=1, le=100)
-    concurrent_rank: int | None = Field(default=None, ge=1, le=10)
-    quantity: int | None = Field(default=None, ge=1, le=1000)
     claimed_score: NonNegativeDecimalStr | None = None
 
 
@@ -108,6 +106,7 @@ class DeclarationOut(ApiModel):
 
 
 class ReviewRequest(ApiModel):
+    facts: AwardFacts | None = None
     event_key: EventKey | None = None
     work_key: EventKey | None = None
     action: ReviewAction

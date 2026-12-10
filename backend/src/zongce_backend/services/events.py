@@ -13,9 +13,12 @@ from .. import audit
 from ..catalog import identity_scope
 from ..db import begin_score_snapshot
 from ..errors import AppError, ConflictError, NotFoundError
-from ..models import AcademicYear, Declaration, Role, User
+from ..models import AcademicYear, Declaration, Role, ScoreField, User
 from ..models.entities import DeductionRegister
+from ..schemas.declarations import AwardFacts
 from ..schemas.events import DeductionEntry, DeductionUpdate
+from . import ability_review
+from .rules import catalog_of
 from .years import get_year, require_not_closed
 
 DOCUMENT = "ujn-2020-023"
@@ -159,12 +162,16 @@ def save_register(
 
 
 def score_rows(
-    year: AcademicYear, declarations: list[Declaration]
+    year: AcademicYear, declarations: list[Declaration], sources: dict[ScoreField, Decimal | None]
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """同项同分保留先申报者；赛事和作品分别比对，不把间接相连的独立项目合为一项。"""
     rows: list[dict[str, Any]] = []
     problems: list[str] = []
     groups: dict[tuple[str, str], list[Declaration]] = defaultdict(list)
+    annual_units: dict[str, int] = defaultdict(int)
+    for d in declarations:
+        if d.catalog_code in ability_review.SOURCE_FIELDS:
+            annual_units[d.catalog_code] += ability_review.units(d.catalog_code, d.quantity)
     for d in declarations:
         row: dict[str, Any] = {
             "id": d.id,
@@ -173,6 +180,19 @@ def score_rows(
         }
         rows.append(row)
         if year.rule_version.rule_id != DOCUMENT:
+            continue
+        try:
+            ability_review.check_award(
+                catalog_of(year.rule_version),
+                d.catalog_code,
+                AwardFacts.model_validate(d),
+                d.approved_score or Decimal(0),
+                sources,
+                annual_units[d.catalog_code],
+            )
+        except AppError as exc:
+            row["review_issue"] = exc.message
+            problems.append(f"申报 #{d.id} 待复核：{exc.message}")
             continue
         scope = identity_scope(d.catalog_code)
         if scope:

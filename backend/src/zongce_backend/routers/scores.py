@@ -98,14 +98,15 @@ def scores(
     results = scoring.stored_scores(db, user, year_id, class_name)
     admin = user.has_role(Role.COLLEGE_ADMIN)
     reviewer = user.has_role(Role.CLASS_REVIEWER) and user.class_name is not None
+    year = get_year(db, year_id)
     checks = readiness.check(
         db,
-        get_year(db, year_id),
+        year,
         class_name if admin else user.class_name,
         student_id=None if admin or reviewer else user.id,
     )
     issues = {c.student_username: c.issues for c in checks if c.student_username is not None}
-    rows = {r.username: r for r in ranking.rank(results)}
+    rows = {r.username: r for r in ranking.rank(results, year)}
     return [
         StoredScoreOut(
             issues=issues.get(r.student.username, []),
@@ -118,6 +119,7 @@ def scores(
             moral_total=rows[r.student.username].moral_total,
             competence_total=rows[r.student.username].competence_total,
             ability_total=rows[r.student.username].ability_total,
+            ability_approved_total=rows[r.student.username].ability_approved_total,
             rule_version_id=r.rule_version_id,
             computed_at=r.computed_at,
             detail=r.detail,
@@ -215,13 +217,14 @@ def _ranking(
     year_id: int, user: CurrentUser, db: DbSession, class_name: str | None
 ) -> list[RankRow]:
     scoring.require_class_access(user, class_name)
+    year = get_year(db, year_id)
     readiness.require_ready(
         db,
-        get_year(db, year_id),
+        year,
         class_name if user.has_role(Role.COLLEGE_ADMIN) else user.class_name,
     )
     results = scoring.stored_scores(db, user, year_id, class_name)
-    return ranking.rank(results)
+    return ranking.rank(results, year)
 
 
 @router.get("/years/{year_id}/rankings", response_model=list[RankRow], summary="班级排名")
