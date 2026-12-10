@@ -3,11 +3,13 @@
  * 成绩预估：所有计算由后端 /api/v1/score/preview 完成，本页只收集输入、展示结果（CLAUDE.md §6）。
  */
 import { ElMessage } from 'element-plus'
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 
 import { type Schemas, unwrap } from '@/api/client'
 import ScoreItems from '@/components/ScoreItems.vue'
+import YearSelect from '@/components/YearSelect.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useYearStore } from '@/stores/year'
 import { errorMessage } from '@/utils/errors'
 import { ruleNames } from '@/utils/rules'
 
@@ -27,6 +29,7 @@ const BASIC = [
 ] as const
 
 const auth = useAuthStore()
+const years = useYearStore()
 const form = reactive({
   gpa: '',
   quality_mode: 'detail' as 'detail' | 'direct',
@@ -47,9 +50,19 @@ const result = ref<Schemas['ScoreOut'] | null>(null)
 const names = ref<Record<string, string>>({})
 const busy = ref(false)
 
+watch(
+  () => years.selectedId,
+  () => {
+    result.value = null
+    names.value = {}
+  },
+)
+
 const opt = (value: string) => value.trim() || null
 
 async function calculate(): Promise<void> {
+  if (busy.value) return
+  const year = years.selected
   busy.value = true
   try {
     const moralInputs = Object.fromEntries(
@@ -59,9 +72,10 @@ async function calculate(): Promise<void> {
         return [key, mode === 'score' ? { score: text.trim() } : { ratings_text: text }]
       }),
     )
-    result.value = unwrap(
+    const score = unwrap(
       await auth.api.POST('/api/v1/score/preview', {
         body: {
+          rule_version_id: year?.rule_version_id,
           gpa: opt(form.gpa),
           quality_mode: form.quality_mode,
           quality_direct: opt(form.quality_direct),
@@ -74,17 +88,20 @@ async function calculate(): Promise<void> {
         },
       }),
     )
-    const versions = unwrap(await auth.api.GET('/api/v1/rules'))
-    const version = versions.find(
-      (v) => v.rule_id === result.value?.rules_id && v.version === result.value?.rules_version,
-    )
-    if (version) {
+    if (years.selectedId !== (year?.id ?? null)) return
+    result.value = score
+    const versionId =
+      year?.rule_version_id ??
+      unwrap(await auth.api.GET('/api/v1/rules')).find(
+        (v) => v.rule_id === score.rules_id && v.version === score.rules_version,
+      )?.id
+    if (versionId !== undefined) {
       const content = unwrap(
         await auth.api.GET('/api/v1/rules/{version_id}/content', {
-          params: { path: { version_id: version.id } },
+          params: { path: { version_id: versionId } },
         }),
       )
-      names.value = ruleNames(content.rules)
+      if (years.selectedId === (year?.id ?? null)) names.value = ruleNames(content.rules)
     }
   } catch (e) {
     ElMessage.error(errorMessage(e))
@@ -98,9 +115,12 @@ async function calculate(): Promise<void> {
   <div class="page">
     <div class="page-header">
       <h2>成绩预估</h2>
-      <span class="muted">按学院现行规则由后端计算，仅供参考，以学院正式核算为准</span>
+      <span class="muted">按所选学年的规则预估，以学院正式核算为准</span>
     </div>
     <el-form label-width="150px" class="form" @submit.prevent="calculate">
+      <el-form-item label="学年">
+        <YearSelect :disabled="busy" />
+      </el-form-item>
       <el-form-item label="平均学分绩点（GPA）">
         <el-input v-model="form.gpa" placeholder="如 3.6524" data-testid="pv-gpa" />
       </el-form-item>
@@ -142,6 +162,9 @@ async function calculate(): Promise<void> {
     <template v-if="result">
       <el-divider />
       <el-descriptions :column="2" border>
+        <el-descriptions-item label="规则版本"
+          >{{ result.rules_id }} · {{ result.rules_version }}</el-descriptions-item
+        >
         <el-descriptions-item label="综合测评成绩">
           <strong class="score" data-testid="pv-final">{{ result.final_score }}</strong>
         </el-descriptions-item>

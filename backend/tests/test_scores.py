@@ -1,6 +1,7 @@
 """学院成绩导入、预估、核算（端到端复现 G1）、排名与导出。"""
 
 import io
+import json
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -8,7 +9,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend_helpers import API, World, upload, xlsx
+from backend_helpers import API, CATALOG, REPO_ROOT, World, upload, xlsx
 from zongce_backend.models import AuditLog
 
 G1_ROW = [3.6524, 2.5, 4, 85, 92, "9, 8.5, 10, 7, 9.5, 8, 9, 10, 6.5, 8", 9.5, 4.5, 5, 38]
@@ -172,6 +173,49 @@ def test_preview_without_rules(client: TestClient, db: Session) -> None:
     make_user(db, "TEST0500", Role.STUDENT)
     response = client.post(f"{API}/score/preview", json={}, headers=auth(client, "TEST0500"))
     assert response.json()["error"]["message"] == "尚未导入任何规则版本"
+
+
+def test_years_use_their_own_rules_and_credits(client: TestClient, world: World) -> None:
+    content = json.loads((REPO_ROOT / "rules" / "ujn-v2.json").read_text(encoding="utf-8"))
+    version = client.post(
+        f"{API}/rules", headers=world.admin, json={"content": content, "ability_catalog": CATALOG}
+    )
+    assert version.status_code == 201
+    version_id = version.json()["id"]
+    year = client.post(
+        f"{API}/years",
+        headers=world.admin,
+        json={"name": "2026-2027", "rule_version_id": version_id},
+    )
+    assert year.status_code == 201
+    new_year = year.json()["id"]
+    # 导入 v2 后旧学年仍按 v1。新学年不继承旧学年积分。
+    for year_id, rule_id, credits, expected in [
+        (world.year_id, world.rule_version_id, "9.5", "4.7500"),
+        (new_year, version_id, None, "0.0000"),
+        (new_year, version_id, "9.5", "0.0000"),
+        (new_year, version_id, "10", "5.0000"),
+    ]:
+        root = f"{API}/years/{year_id}"
+        if credits is not None:
+            imported = client.post(
+                f"{root}/college-data/import",
+                headers=world.admin,
+                files=upload("学年积分.xlsx", xlsx([["学号", "积分总和"], ["TEST0002", credits]])),
+            )
+            assert imported.json()["errors"] == []
+        simulated = client.post(
+            f"{API}/score/preview",
+            headers=world.s1,
+            json={"rule_version_id": rule_id, "second_classroom": credits},
+        ).json()
+        assert (
+            client.post(f"{root}/scores/compute", headers=world.admin, json={}).status_code == 200
+        )
+        stored = client.get(f"{root}/scores", headers=world.s1).json()[0]
+        assert stored["rule_version_id"] == rule_id
+        assert stored["competence_total"] == simulated["competence_total"] == expected
+        assert stored["final_score"] == simulated["final_score"]
 
 
 def test_compute_end_to_end_g1(client: TestClient, world: World, db: Session) -> None:

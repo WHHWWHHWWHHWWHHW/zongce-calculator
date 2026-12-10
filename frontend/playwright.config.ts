@@ -31,7 +31,7 @@ export default defineConfig({
       stdout: 'pipe',
     },
     {
-      command: `pnpm exec vite preview --port ${WEB_PORT} --strictPort`,
+      command: `vite preview --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
       url: `http://127.0.0.1:${WEB_PORT}`,
       env: { VITE_PROXY_TARGET: `http://127.0.0.1:${API_PORT}` },
       timeout: 60_000,

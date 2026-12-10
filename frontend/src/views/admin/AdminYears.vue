@@ -114,8 +114,11 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
 
     <h3>规则版本</h3>
     <p class="muted">
-      规则用命令行导入：uv run zongce load-rules rules/ujn-v1.json --catalog
-      rules/ability-catalog-xxgc-2020.json
+      导入 v2 后可在新建学年时选用。导入命令为
+      <code
+        >uv run zongce load-rules rules/ujn-v2.json --catalog
+        rules/ability-catalog-xxgc-2020.json</code
+      >。
     </p>
     <el-table :data="rules" size="small">
       <el-table-column prop="rule_id" label="规则" min-width="100" />
