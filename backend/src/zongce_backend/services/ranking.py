@@ -21,7 +21,7 @@ def rank(results: list[ScoreResult], year: AcademicYear) -> list[RankRow]:
     """按班级分组，组内按综测成绩从高到低排名；同分名次相同（如 1、2、2、4）。"""
     by_class: dict[str | None, list[ScoreResult]] = defaultdict(list)
     for result in results:
-        by_class[result.student.class_name].append(result)
+        by_class[result.student.class_for_year(year.id)].append(result)
     ability_id = ruleset_of(year.rule_version).competence.ability.id
     rows: list[RankRow] = []
     for class_name in sorted(by_class, key=lambda c: c or ""):

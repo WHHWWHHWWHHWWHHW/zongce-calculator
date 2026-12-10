@@ -182,6 +182,24 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/years/{year_id}/classes/{username}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** 查看学年综测归属班级 */
+    get: operations['get_class_api_v1_years__year_id__classes__username__get']
+    /** 核定学年综测归属班级 */
+    put: operations['update_class_api_v1_years__year_id__classes__username__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/years/{year_id}/status': {
     parameters: {
       query?: never
@@ -1377,6 +1395,11 @@ export interface components {
        * @description 名单中的行号（表头为第 1 行）
        */
       row: number
+      /**
+       * Source Class
+       * @description 原活动名单上的班级
+       */
+      source_class?: string | null
       /** Student Username */
       student_username: string
       /**
@@ -1501,6 +1524,8 @@ export interface components {
       closed_at: string | null
       /** Is Open */
       is_open: boolean
+      /** Can Appeal */
+      can_appeal: boolean
       /** Rows */
       rows: components['schemas']['RankRow'][]
     }
@@ -1772,6 +1797,18 @@ export interface components {
       input?: unknown
       /** Context */
       ctx?: Record<string, never>
+    }
+    /** YearClassOut */
+    YearClassOut: {
+      /** Class Name */
+      class_name: string | null
+    }
+    /** YearClassUpdate */
+    YearClassUpdate: {
+      /** Class Name */
+      class_name: string
+      /** Reason */
+      reason: string
     }
     /** YearCreate */
     YearCreate: {
@@ -2158,6 +2195,74 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['YearOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_class_api_v1_years__year_id__classes__username__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['YearClassOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_class_api_v1_years__year_id__classes__username__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['YearClassUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['YearClassOut']
         }
       }
       /** @description Validation Error */

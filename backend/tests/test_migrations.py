@@ -4,8 +4,10 @@
 同样在 MySQL 8 上验证（CI 中启用）。
 """
 
+import json
 import os
 from configparser import ConfigParser
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -14,22 +16,27 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import CheckConstraint, inspect, select
+from sqlalchemy import CheckConstraint, insert, inspect, select
 from sqlalchemy.orm import Session
 
-from backend_helpers import RULES, make_user
+from backend_helpers import REPO_ROOT, RULES
 from zongce_backend.cli import ALEMBIC_INI
 from zongce_backend.db import make_engine
 from zongce_backend.models import (
+    AcademicYear,
     Base,
     CollegeRecord,
     ImportBatch,
+    Publication,
     Role,
     ScoreField,
     ScoreInputIssue,
+    User,
+    UserRole,
+    YearClass,
+    YearStatus,
 )
 from zongce_backend.services.rules import create_rule_version
-from zongce_backend.services.years import create_year
 
 
 def _urls() -> list[str]:
@@ -46,16 +53,27 @@ def test_migrate_existing_scores_and_protect_deductions(tmp_path: Path) -> None:
         config.attributes["connection"] = connection
         command.upgrade(config, "0001")
     with Session(engine) as db:
-        user = make_user(db, "TEST0010", Role.STUDENT)
+        # 构造 0001 的旧记录，新版 ORM 的新建钩子此时尚无对应表。
+        db.execute(
+            insert(User).values(
+                id=1, username="TEST0010", name="甲", class_name="历史班", password_hash="unused"
+            )
+        )
+        db.execute(insert(UserRole).values(user_id=1, role=Role.STUDENT))
         rule = create_rule_version(db, None, RULES, None)
-        year = create_year(db, user, "2000-2001", rule.id)
-        ids = {"student_id": user.id, "updated_by": user.id, "year_id": year.id}
+        db.execute(
+            insert(AcademicYear).values(
+                id=1, name="2000-2001", rule_version_id=rule.id, status=YearStatus.OPEN
+            )
+        )
+        ids = {"student_id": 1, "updated_by": 1, "year_id": 1}
         db.add(CollegeRecord(**ids, field=ScoreField.GPA, value=Decimal("3.6")))
         db.commit()
     with engine.begin() as connection:
         config.attributes["connection"] = connection
         command.upgrade(config, "head")
     with Session(engine) as db:
+        assert db.scalar(select(YearClass.class_name)) == "历史班"
         assert db.scalar(select(CollegeRecord.value)) == Decimal("3.6")
         elective = CollegeRecord(**ids, field=ScoreField.ELECTIVE_AVERAGE, value=Decimal("89.9"))
         db.add(elective)
@@ -105,6 +123,73 @@ def test_migrate_existing_scores_and_protect_deductions(tmp_path: Path) -> None:
             ScoreField.GPA,
             ScoreField.MORAL_DEDUCTION,
         }
+    engine.dispose()
+
+
+def test_old_publication_class_and_unverified_credit_import(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'school-years.sqlite3'}")
+    config = Config(str(ALEMBIC_INI))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0005")
+    with Session(engine) as db:
+        db.execute(
+            insert(User).values(
+                id=1, username="TEST001", name="学生甲", class_name="新班", password_hash="unused"
+            )
+        )
+        rule = create_rule_version(
+            db, None, json.loads((REPO_ROOT / "rules/ujn-2020-023.json").read_text("utf8")), None
+        )
+        db.execute(
+            insert(AcademicYear).values(
+                id=1, name="2025-2026", rule_version_id=rule.id, status=YearStatus.REVIEWING
+            )
+        )
+        db.execute(
+            insert(Publication).values(
+                year_id=1,
+                class_name="原班",
+                title="既有公示",
+                starts_at=datetime(2026, 1, 1),
+                ends_at=datetime(2026, 1, 6),
+                created_by=1,
+                snapshot=[{"username": "TEST001", "class_name": "原班"}],
+            )
+        )
+        db.execute(
+            insert(ImportBatch).values(
+                id=1, year_id=1, kind="college_data", filename="学分汇总 2025级.xlsx", created_by=1
+            )
+        )
+        db.execute(
+            insert(CollegeRecord).values(
+                year_id=1,
+                student_id=1,
+                field=ScoreField.SECOND_CLASSROOM,
+                value=Decimal("7"),
+                batch_id=1,
+                updated_by=1,
+            )
+        )
+        db.commit()
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
+    with Session(engine) as db:
+        assert db.scalar(select(YearClass.class_name)) == "原班"
+        issue = db.scalars(select(ScoreInputIssue)).one()
+        assert (issue.kind, issue.identity_key, issue.resolved, issue.batch_id) == (
+            "period",
+            "1.second_classroom",
+            False,
+            1,
+        )
+        assert db.scalar(select(CollegeRecord.value)) == Decimal("7")
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        with pytest.raises(RuntimeError, match="丢失历史班级"):
+            command.downgrade(config, "0005")
     engine.dispose()
 
 

@@ -97,12 +97,12 @@ def scores(
     begin_score_snapshot(db)
     results = scoring.stored_scores(db, user, year_id, class_name)
     admin = user.has_role(Role.COLLEGE_ADMIN)
-    reviewer = user.has_role(Role.CLASS_REVIEWER) and user.class_name is not None
+    reviewer = user.has_role(Role.CLASS_REVIEWER) and user.class_for_year(year_id) is not None
     year = get_year(db, year_id)
     checks = readiness.check(
         db,
         year,
-        class_name if admin else user.class_name,
+        class_name if admin else user.class_for_year(year_id),
         student_id=None if admin or reviewer else user.id,
     )
     issues = {c.student_username: c.issues for c in checks if c.student_username is not None}
@@ -112,7 +112,7 @@ def scores(
             issues=issues.get(r.student.username, []),
             student_username=r.student.username,
             student_name=r.student.name,
-            class_name=r.student.class_name,
+            class_name=r.student.class_for_year(year_id),
             final_score=rows[r.student.username].final_score,
             gpa=rows[r.student.username].gpa,
             quality_total=rows[r.student.username].quality_total,
@@ -136,10 +136,13 @@ def scores(
 def score_readiness(
     year_id: int, user: ReviewerUser, db: DbSession, class_name: str | None = None
 ) -> list[ReadinessRow]:
-    scoring.require_class_access(user, class_name)
+    scoring.require_class_access(user, year_id, class_name)
     admin = user.has_role(Role.COLLEGE_ADMIN)
     return readiness.check(
-        db, get_year(db, year_id), class_name if admin else user.class_name, show_unmatched=admin
+        db,
+        get_year(db, year_id),
+        class_name if admin else user.class_for_year(year_id),
+        show_unmatched=admin,
     )
 
 
@@ -216,12 +219,12 @@ def export_school(
 def _ranking(
     year_id: int, user: CurrentUser, db: DbSession, class_name: str | None
 ) -> list[RankRow]:
-    scoring.require_class_access(user, class_name)
+    scoring.require_class_access(user, year_id, class_name)
     year = get_year(db, year_id)
     readiness.require_ready(
         db,
         year,
-        class_name if user.has_role(Role.COLLEGE_ADMIN) else user.class_name,
+        class_name if user.has_role(Role.COLLEGE_ADMIN) else user.class_for_year(year_id),
     )
     results = scoring.stored_scores(db, user, year_id, class_name)
     return ranking.rank(results, year)

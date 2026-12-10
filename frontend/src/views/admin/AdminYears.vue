@@ -25,6 +25,53 @@ const years = useYearStore()
 const rules = ref<Schemas['RuleVersionOut'][]>([])
 const form = reactive({ name: '', rule_version_id: undefined as number | undefined })
 
+const roster = reactive({
+  year: undefined as number | undefined,
+  username: '',
+  className: '',
+  reason: '',
+})
+const originalClass = ref<string>()
+const lookup = ref('')
+function identity(): string {
+  return JSON.stringify([roster.year, roster.username])
+}
+async function lookupClass(): Promise<void> {
+  if (!roster.year || !roster.username) return
+  const key = identity()
+  lookup.value = ''
+  try {
+    const data = unwrap(
+      await auth.api.GET('/api/v1/years/{year_id}/classes/{username}', {
+        params: { path: { year_id: roster.year, username: roster.username } },
+      }),
+    )
+    if (identity() !== key) return
+    originalClass.value = data.class_name ?? ''
+    roster.className = originalClass.value
+    roster.reason = ''
+    lookup.value = key
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+async function saveClass(): Promise<void> {
+  if (!roster.year || lookup.value !== identity()) return
+  const key = identity()
+  try {
+    const data = unwrap(
+      await auth.api.PUT('/api/v1/years/{year_id}/classes/{username}', {
+        params: { path: { year_id: roster.year, username: roster.username } },
+        body: { class_name: roster.className, reason: roster.reason },
+      }),
+    )
+    if (key === identity()) originalClass.value = data.class_name ?? ''
+    ElMessage.success('学年归属班级已保存')
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+
 async function load(): Promise<void> {
   try {
     rules.value = unwrap(await auth.api.GET('/api/v1/rules'))
@@ -111,6 +158,58 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
         </template>
       </el-table-column>
     </el-table>
+
+    <h3>学年综测归属班级</h3>
+    <el-form inline class="toolbar" @submit.prevent="lookupClass">
+      <el-select
+        v-model="roster.year"
+        data-testid="roster-year"
+        aria-label="名册学年"
+        placeholder="选择学年"
+        style="width: 160px"
+      >
+        <el-option v-for="y in years.years" :key="y.id" :label="y.name" :value="y.id" />
+      </el-select>
+      <el-input
+        v-model.trim="roster.username"
+        aria-label="名册账号"
+        placeholder="学号或审核员账号"
+        style="width: 180px"
+      />
+      <el-button native-type="submit" :disabled="!roster.year || !roster.username"
+        >查询归属班级</el-button
+      >
+    </el-form>
+    <div v-if="lookup === identity()">
+      <p>本学年归属班级为 {{ originalClass || '待核定' }}</p>
+      <el-form
+        v-if="years.years.find((y) => y.id === roster.year)?.status !== 'closed'"
+        inline
+        class="toolbar"
+        @submit.prevent="saveClass"
+      >
+        <el-input
+          v-model.trim="roster.className"
+          aria-label="核定班级"
+          placeholder="核定班级"
+          maxlength="64"
+          style="width: 160px"
+        />
+        <el-input
+          v-model.trim="roster.reason"
+          aria-label="班级核定依据"
+          placeholder="核定依据（如学年名册及行号）"
+          maxlength="255"
+          style="width: 260px"
+        />
+        <el-button
+          native-type="submit"
+          type="primary"
+          :disabled="!roster.reason || !roster.className || originalClass === roster.className"
+          >保存学年班级</el-button
+        >
+      </el-form>
+    </div>
 
     <h3>规则版本</h3>
     <p class="muted">

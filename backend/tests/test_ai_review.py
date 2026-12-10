@@ -225,6 +225,7 @@ def test_named_class_controls_award_assignment_and_visibility(
         ("TEST7101", "not_declared"),
     ]
     assert admin["suggestions"][1]["declaration_id"] is None
+    assert [s["source_class"] for s in admin["suggestions"]] == ["网安2401", "网安2401", "计科2501"]
     mine = _activity_match(client, world, auth(client, "TEST7100"), "名单.txt", text.encode())
     assert [s["student_username"] for s in mine["suggestions"]] == ["TEST7101"]
     assert mine["out_of_scope_rows"] == 2

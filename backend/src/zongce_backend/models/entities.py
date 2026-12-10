@@ -7,14 +7,20 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    Connection,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    event,
+    insert,
+    literal,
+    select,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, mapped_column, relationship
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from .base import Base, DecimalText, TimestampMixin, enum_column, utcnow
 from .enums import AppealStatus, DeclarationStatus, ReviewAction, Role, ScoreField, YearStatus
@@ -38,6 +44,11 @@ class User(TimestampMixin, Base):
     role_rows: Mapped[list["UserRole"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
+
+    year_classes: Mapped[list["YearClass"]] = relationship(lazy="selectin")
+
+    def class_for_year(self, year_id: int) -> str | None:
+        return next((r.class_name for r in self.year_classes if r.year_id == year_id), None)
 
     @property
     def roles(self) -> frozenset[Role]:
@@ -87,6 +98,40 @@ class AcademicYear(TimestampMixin, Base):
     @property
     def rule_code(self) -> str:
         return self.rule_version.rule_id
+
+
+class YearClass(Base):
+    """学年综测归属班级，班级审核员同样按学年记录归属。"""
+
+    __tablename__ = "year_classes"
+    year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    class_name: Mapped[str | None] = mapped_column(String(64), index=True)
+
+
+def year_class(
+    year_id: int | InstrumentedAttribute[int], user_id: int | InstrumentedAttribute[int]
+) -> ScalarSelect[str | None]:
+    return (
+        select(YearClass.class_name)
+        .where(YearClass.year_id == year_id, YearClass.user_id == user_id)
+        .correlate_except(YearClass)
+        .scalar_subquery()
+    )
+
+
+@event.listens_for(AcademicYear, "after_insert")
+def _initial_classes(mapper: Mapper[AcademicYear], conn: Connection, year: AcademicYear) -> None:
+    rows = select(literal(year.id), User.id, User.class_name)
+    conn.execute(insert(YearClass).from_select(["year_id", "user_id", "class_name"], rows))
+
+
+@event.listens_for(User, "after_insert")
+def _enroll_new_account(mapper: Mapper[User], conn: Connection, user: User) -> None:
+    rows = select(AcademicYear.id, literal(user.id), literal(user.class_name)).where(
+        AcademicYear.status != YearStatus.CLOSED
+    )
+    conn.execute(insert(YearClass).from_select(["year_id", "user_id", "class_name"], rows))
 
 
 class Declaration(TimestampMixin, Base):
@@ -272,6 +317,8 @@ class Appeal(TimestampMixin, Base):
     handled_at: Mapped[datetime | None] = mapped_column(DateTime())
 
     student: Mapped[User] = relationship(foreign_keys=[student_id], lazy="joined")
+
+    publication: Mapped[Publication] = relationship(lazy="joined")
 
 
 class AuditLog(Base):

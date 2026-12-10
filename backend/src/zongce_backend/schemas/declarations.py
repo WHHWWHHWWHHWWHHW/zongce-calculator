@@ -85,7 +85,7 @@ class DeclarationOut(ApiModel):
             event_scope=identity_scope(d.catalog_code),
             event_key=d.event_key,
             work_key=d.work_key,
-            class_name=d.student.class_name,
+            class_name=d.student.class_for_year(d.year_id),
             catalog_code=d.catalog_code,
             option_code=d.option_code,
             title=d.title,

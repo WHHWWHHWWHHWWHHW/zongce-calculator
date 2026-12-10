@@ -11,6 +11,8 @@ from ..models import RuleVersion
 from ..schemas.years import (
     RuleVersionCreate,
     RuleVersionOut,
+    YearClassOut,
+    YearClassUpdate,
     YearCreate,
     YearOut,
     YearStatusUpdate,
@@ -60,6 +62,27 @@ def list_years(_: CurrentUser, db: DbSession) -> list[YearOut]:
 @router.post("/years", response_model=YearOut, status_code=201, summary="新建学年")
 def create_year(body: YearCreate, admin: AdminUser, db: DbSession) -> YearOut:
     return YearOut.model_validate(service.create_year(db, admin, body.name, body.rule_version_id))
+
+
+@router.get(
+    "/years/{year_id}/classes/{username}",
+    response_model=YearClassOut,
+    summary="查看学年综测归属班级",
+)
+def get_class(year_id: int, username: str, _: AdminUser, db: DbSession) -> YearClassOut:
+    return YearClassOut(class_name=service.roster_entry(db, year_id, username).class_name)
+
+
+@router.put(
+    "/years/{year_id}/classes/{username}",
+    response_model=YearClassOut,
+    summary="核定学年综测归属班级",
+)
+def update_class(
+    year_id: int, username: str, body: YearClassUpdate, admin: AdminUser, db: DbSession
+) -> YearClassOut:
+    row = service.update_class(db, admin, year_id, username, body.class_name, body.reason)
+    return YearClassOut(class_name=row.class_name)
 
 
 @router.patch("/years/{year_id}/status", response_model=YearOut, summary="学年状态流转")

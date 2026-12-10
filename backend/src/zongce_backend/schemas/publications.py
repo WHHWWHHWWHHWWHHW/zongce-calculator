@@ -26,6 +26,7 @@ class PublicationOut(ApiModel):
     ends_at: UtcDatetime
     closed_at: UtcDatetime | None
     is_open: bool
+    can_appeal: bool
     rows: list[RankRow]
 
 
@@ -60,7 +61,7 @@ class AppealOut(ApiModel):
             student_id=appeal.student_id,
             student_username=appeal.student.username,
             student_name=appeal.student.name,
-            class_name=appeal.student.class_name,
+            class_name=appeal.publication.class_name,
             content=appeal.content,
             status=appeal.status,
             response=appeal.response,

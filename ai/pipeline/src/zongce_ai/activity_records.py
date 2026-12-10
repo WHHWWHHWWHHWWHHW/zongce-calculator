@@ -90,6 +90,7 @@ def records_from_entries(
                 group=entry.activity,
                 unit_item=unit_item and choice is not None,
                 by_name=True,
+                source_class=entry.class_code,
                 name_only=entry.class_code is None,
             )
         )

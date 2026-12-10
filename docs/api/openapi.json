@@ -542,6 +542,126 @@
         ]
       }
     },
+    "/api/v1/years/{year_id}/classes/{username}": {
+      "get": {
+        "tags": [
+          "规则与学年"
+        ],
+        "summary": "查看学年综测归属班级",
+        "operationId": "get_class_api_v1_years__year_id__classes__username__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearClassOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "规则与学年"
+        ],
+        "summary": "核定学年综测归属班级",
+        "operationId": "update_class_api_v1_years__year_id__classes__username__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YearClassUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearClassOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/years/{year_id}/status": {
       "patch": {
         "tags": [
@@ -4543,6 +4663,18 @@
             "title": "Row",
             "description": "名单中的行号（表头为第 1 行）"
           },
+          "source_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Class",
+            "description": "原活动名单上的班级"
+          },
           "student_username": {
             "type": "string",
             "title": "Student Username"
@@ -4999,6 +5131,10 @@
             "type": "boolean",
             "title": "Is Open"
           },
+          "can_appeal": {
+            "type": "boolean",
+            "title": "Can Appeal"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/RankRow"
@@ -5017,6 +5153,7 @@
           "ends_at",
           "closed_at",
           "is_open",
+          "can_appeal",
           "rows"
         ],
         "title": "PublicationOut"
@@ -5827,6 +5964,48 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "YearClassOut": {
+        "properties": {
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "class_name"
+        ],
+        "title": "YearClassOut"
+      },
+      "YearClassUpdate": {
+        "properties": {
+          "class_name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Class Name"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "class_name",
+          "reason"
+        ],
+        "title": "YearClassUpdate"
       },
       "YearCreate": {
         "properties": {

@@ -22,6 +22,7 @@ from ..models import (
     ScoreResult,
     User,
     UserRole,
+    YearClass,
 )
 from ..models.entities import DeductionRegister
 from ..schemas.events import DeductionEntry
@@ -65,11 +66,13 @@ def check(
 ) -> list[ReadinessRow]:
     begin_score_snapshot(db)
     class_name = class_name or None
-    roster = select(User).where(
-        User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
+    roster = (
+        select(User)
+        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
+        .where(User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT))
     )
     if class_name is not None:
-        roster = roster.where(User.class_name == class_name)
+        roster = roster.where(YearClass.class_name == class_name)
     if student_id is not None:
         roster = roster.where(User.id == student_id)
     students = list(db.scalars(roster.order_by(User.username)))
@@ -155,6 +158,8 @@ def check(
         issues = [
             flagged.get(f, f"{LABELS[f]} 缺失") for f in required if inputs.get(f) in (None, [])
         ]
+        if student.class_for_year(year.id) is None:
+            issues.append("学年综测归属班级待核定")
         for f in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION):
             if not direct and f in flagged:
                 issues.append(flagged[f])
@@ -192,7 +197,9 @@ def check(
         if issues:
             output.append(
                 ReadinessRow(
-                    student_username=student.username, class_name=student.class_name, issues=issues
+                    student_username=student.username,
+                    class_name=student.class_for_year(year.id),
+                    issues=issues,
                 )
             )
     return output

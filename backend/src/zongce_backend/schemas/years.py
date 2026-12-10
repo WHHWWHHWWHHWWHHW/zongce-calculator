@@ -28,6 +28,17 @@ class YearCreate(ApiModel):
     rule_version_id: int
 
 
+class YearClassOut(ApiModel):
+    class_name: str | None
+
+
+class YearClassUpdate(ApiModel):
+    class_name: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+    ]
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
+
+
 class YearStatusUpdate(ApiModel):
     status: YearStatus
 

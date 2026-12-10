@@ -22,6 +22,7 @@ from ..models import (
     User,
     YearStatus,
     utcnow,
+    year_class,
 )
 from ..schemas.declarations import AwardFacts, DeclarationCreate, DeclarationUpdate, ReviewRequest
 from ..storage import FileStorage
@@ -56,8 +57,8 @@ def can_view(user: User, d: Declaration) -> bool:
         or user.has_role(Role.COLLEGE_ADMIN)
         or (
             user.has_role(Role.CLASS_REVIEWER)
-            and user.class_name is not None
-            and user.class_name == d.student.class_name
+            and user.class_for_year(d.year_id) is not None
+            and user.class_for_year(d.year_id) == d.student.class_for_year(d.year_id)
         )
     )
 
@@ -186,11 +187,11 @@ def list_for(
     if mine or not (user.has_role(Role.COLLEGE_ADMIN) or user.has_role(Role.CLASS_REVIEWER)):
         query = query.where(Declaration.student_id == user.id)
     elif not user.has_role(Role.COLLEGE_ADMIN):
-        if user.class_name is None:
-            return []
-        query = query.where(User.class_name == user.class_name)
+        query = query.where(
+            year_class(Declaration.year_id, User.id) == year_class(Declaration.year_id, user.id)
+        )
     elif class_name:
-        query = query.where(User.class_name == class_name)
+        query = query.where(year_class(Declaration.year_id, User.id) == class_name)
     if year_id is not None:
         query = query.where(Declaration.year_id == year_id)
     if status is not None:

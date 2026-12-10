@@ -5,6 +5,7 @@ import json
 import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -24,6 +25,7 @@ from ..models import (
     ScoreField,
     ScoreInputIssue,
     User,
+    year_class,
 )
 from ..schemas.scores import CollegeImportResult, CollegeRecordUpdate
 from ..tabular import read_sheets
@@ -199,6 +201,8 @@ class _Sheet:
     student: int | None
     class_col: int | None
     name_col: int | None
+    check_period: bool = False
+    period_end: int | None = None
     columns: dict[int, ScoreField] = dc_field(default_factory=dict)
     ignored: list[str] = dc_field(default_factory=list)
 
@@ -211,6 +215,23 @@ def _sheet_columns(header: list[str], source: str = "", *, document: bool = Fals
     if sheet.student is None and (sheet.class_col is None or sheet.name_col is None):
         raise AppError("表头缺少“学号”列（没有学号时，需要“班级”和“姓名”两列）")
     labels = [normalize_label(label) for label in header]
+    end_headers = {
+        "参与结束时间",
+        "参与结束日期",
+        "统计结束日期",
+        "统计截止日期",
+        "结束日期",
+        "截止日期",
+    }
+    end_columns = [i for i, label in enumerate(labels) if label in end_headers]
+    sheet.check_period = document and (
+        bool(end_columns)
+        or "参与开始时间" in labels
+        or "积分总和" in labels
+        or any(word in source for word in ("到梦空间", "学分汇总"))
+    )
+    if len(end_columns) == 1:
+        sheet.period_end = end_columns[0]
     gpa_cols = [i for i, label in enumerate(labels) if match_field(label) is ScoreField.GPA]
     course_words = ("通选课", "通识选修")
     course_table = any(word in source for word in course_words)
@@ -255,11 +276,29 @@ def _sheet_columns(header: list[str], source: str = "", *, document: bool = Fals
     return sheet
 
 
+def _credit_period_issue(end: str, year: AcademicYear) -> str | None:
+    """核对原汇总的截止日期。较早导出的积分同样可用。"""
+    raw = end.strip().replace("年", "-").replace("月", "-").replace("日", "")
+    raw = re.sub(r"[./]", "-", raw)
+    try:
+        cutoff = date(int(year.name.split("-")[1]), 9, 1)
+        if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", raw):
+            ended = datetime.strptime(raw, "%Y-%m-%d").date()
+        else:
+            ended = datetime.fromisoformat(raw).date()
+    except (IndexError, ValueError):
+        return "无法核实到梦空间参与结束日期，请核对学年及原表的参与结束时间"
+    if ended >= cutoff:
+        return f"到梦空间汇总截止 {ended}，须早于 {cutoff}，请核实该学年的积分"
+    return None
+
+
 class _Students:
     """导入时找学生：按学号，或按“班级 + 姓名”（志愿章汇总等没有学号的表）。"""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, year_id: int) -> None:
         self.db = db
+        self.year_id = year_id
         self._by_class_name: dict[tuple[str | None, str], list[User]] | None = None
 
     def by_username(self, username: str) -> tuple[User | None, str]:
@@ -273,7 +312,7 @@ class _Students:
             index: dict[tuple[str | None, str], list[User]] = {}
             for user in self.db.scalars(select(User).where(User.is_active.is_(True))):
                 if user.has_role(Role.STUDENT):
-                    key = (class_key(user.class_name), user.name.replace(" ", ""))
+                    key = (class_key(user.class_for_year(self.year_id)), user.name.replace(" ", ""))
                     index.setdefault(key, []).append(user)
             self._by_class_name = index
         found = self._by_class_name.get((class_key(class_name), name.replace(" ", "")), [])
@@ -331,7 +370,7 @@ def import_table(
     db.add(batch)
     db.flush()
     reason = f"导入 {filename[-100:]}（批次 #{batch.id}）"
-    students = _Students(db)
+    students = _Students(db, year_id)
     file_digest = hashlib.sha256(data).hexdigest()
     previous_unmatched = {
         i.identity_key: i
@@ -391,7 +430,14 @@ def import_table(
                 issue: tuple[str, str] | None = None
                 numbers = extract_numbers(text)
                 value, ratings = None, None
-                if not text:
+                period_issue = (
+                    _credit_period_issue(cell(row, plan.period_end), year)
+                    if plan.check_period and score_field is ScoreField.SECOND_CLASSROOM
+                    else None
+                )
+                if period_issue:
+                    issue = ("period", period_issue)
+                elif not text:
                     if score_field in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION):
                         continue
                     issue = ("missing", f"{LABELS[score_field]} 缺失")
@@ -449,7 +495,7 @@ def import_table(
                 batch,
                 _known_key(entry.student.id, field),
                 entry.student.id,
-                entry.student.class_name,
+                entry.student.class_for_year(year_id),
                 field,
                 *entry.issue,
                 entry.locations[0][0],
@@ -518,8 +564,8 @@ def list_records(
         .order_by(User.username, CollegeRecord.field)
     )
     if not user.has_role(Role.COLLEGE_ADMIN):
-        if user.has_role(Role.CLASS_REVIEWER) and user.class_name is not None:
-            query = query.where(User.class_name == user.class_name)
+        if user.has_role(Role.CLASS_REVIEWER) and (own := user.class_for_year(year_id)) is not None:
+            query = query.where(year_class(year_id, User.id) == own)
         else:
             query = query.where(User.id == user.id)
     if username:

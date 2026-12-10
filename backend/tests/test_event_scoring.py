@@ -351,6 +351,27 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
     assert client.post(
         f"{root}/scores/compute", headers=world.admin, json={"class_name": "测试B班"}
     ).is_success
+    # 当期学籍转到 A 班后，旧学年按 B 班重算并导出。
+    students = client.get(f"{API}/users", headers=world.admin).json()
+    uid = next(s["id"] for s in students if s["username"] == "TEST0101")
+    assert client.patch(
+        f"{API}/users/{uid}", headers=world.admin, json={"class_name": "测试A班"}
+    ).is_success
+    assert (
+        client.post(
+            f"{root}/scores/compute", headers=world.admin, json={"class_name": "测试B班"}
+        ).json()["computed"]
+        == 1
+    )
+    prior = client.get(
+        f"{root}/scores", headers=world.admin, params={"class_name": "测试B班"}
+    ).json()
+    assert [(s["student_username"], s["class_name"]) for s in prior] == [("TEST0101", "测试B班")]
+    regular = client.get(
+        f"{root}/rankings/export", headers=world.admin, params={"class_name": "测试B班"}
+    )
+    ws = openpyxl.load_workbook(io.BytesIO(regular.content)).worksheets[0]
+    assert (ws.max_row, ws["A2"].value, ws["C2"].value) == (2, "测试B班", "TEST0101")
     url = f"{root}/school-export"
     files = {
         "template": ("附件3.xls", _school_template()),

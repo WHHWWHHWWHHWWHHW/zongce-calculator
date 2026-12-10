@@ -60,6 +60,7 @@ class Suggestion(_Model):
     route: Route
     confidence: Decimal
     declaration_id: int | None = None
+    source_class: str | None = None
     form_option: str | None = None
     declared_option: str | None = None
     reasons: tuple[str, ...] = ()
@@ -106,6 +107,7 @@ def match(
         ) -> Suggestion:
             return Suggestion(
                 row=record.row,
+                source_class=record.source_class,
                 student_id=record.student_id,
                 status=status,
                 route=route,

@@ -32,6 +32,7 @@ from ..models import (
     ScoreResult,
     User,
     UserRole,
+    YearClass,
     utcnow,
 )
 from ..models.entities import DeductionRegister
@@ -231,11 +232,12 @@ def compute_year(
     ruleset = ruleset_of(year.rule_version)
     query = (
         select(User)
+        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
         .where(User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT))
         .order_by(User.username)
     )
     if class_name:
-        query = query.where(User.class_name == class_name)
+        query = query.where(YearClass.class_name == class_name)
     computed = changed = 0
     for student in db.scalars(query):
         score_input, detail = _student_input(db, year, student)
@@ -283,27 +285,29 @@ def stored_scores(
     query = (
         select(ScoreResult)
         .join(User, User.id == ScoreResult.student_id)
+        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year_id))
         .where(
             ScoreResult.year_id == year_id,
             User.is_active.is_(True),
             User.role_rows.any(UserRole.role == Role.STUDENT),
         )
-        .order_by(User.class_name, User.username)
+        .order_by(YearClass.class_name, User.username)
     )
     if user.has_role(Role.COLLEGE_ADMIN):
         if class_name:
-            query = query.where(User.class_name == class_name)
-    elif user.has_role(Role.CLASS_REVIEWER) and user.class_name is not None:
-        query = query.where(User.class_name == user.class_name)
+            query = query.where(YearClass.class_name == class_name)
+    elif user.has_role(Role.CLASS_REVIEWER) and (own := user.class_for_year(year_id)) is not None:
+        query = query.where(YearClass.class_name == own)
     else:
         query = query.where(User.id == user.id)
     return list(db.scalars(query).unique())
 
 
-def require_class_access(user: User, class_name: str | None) -> None:
+def require_class_access(user: User, year_id: int, class_name: str | None) -> None:
     if user.has_role(Role.COLLEGE_ADMIN):
         return
-    if not user.has_role(Role.CLASS_REVIEWER) or user.class_name is None:
+    own = user.class_for_year(year_id)
+    if not user.has_role(Role.CLASS_REVIEWER) or own is None:
         raise ForbiddenError("没有权限查看排名")
-    if class_name is not None and class_name != user.class_name:
+    if class_name is not None and class_name != own:
         raise ForbiddenError("只能查看本班排名")

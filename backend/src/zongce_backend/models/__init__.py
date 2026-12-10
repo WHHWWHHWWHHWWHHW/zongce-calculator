@@ -16,6 +16,8 @@ from .entities import (
     ScoreResult,
     User,
     UserRole,
+    YearClass,
+    year_class,
 )
 from .enums import (
     MORAL_SCORE_FIELDS,
@@ -50,6 +52,8 @@ __all__ = [
     "ScoreResult",
     "User",
     "UserRole",
+    "YearClass",
     "YearStatus",
     "utcnow",
+    "year_class",
 ]

@@ -24,13 +24,13 @@ from zongce_ai import (
 )
 from zongce_ai.activity_lists import parse_activity_list
 from zongce_ai.activity_records import class_key, records_from_entries
-from zongce_ai.names import DEFAULT_MAJORS, majors_from, normalize_class
+from zongce_ai.names import DEFAULT_MAJORS, majors_from
 from zongce_ai.providers import AiProvider, image_recognition_available
 
 from ..catalog import CatalogItem, identity_scope
 from ..config import Settings
 from ..errors import AppError
-from ..models import Declaration, DeclarationStatus, ReviewAction, Role, User, UserRole
+from ..models import Declaration, DeclarationStatus, ReviewAction, Role, User, UserRole, YearClass
 from ..schemas.ai import (
     AiStatus,
     AwardMatchResult,
@@ -61,25 +61,17 @@ def status(settings: Settings) -> AiStatus:
     )
 
 
-def _visible_students(db: Session, user: User) -> list[User]:
-    query = select(User).where(
-        User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
+def _students(db: Session, year_id: int, viewer: User | None = None) -> list[User]:
+    query = (
+        select(User)
+        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year_id))
+        .where(User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT))
     )
-    if not user.has_role(Role.COLLEGE_ADMIN):
-        if user.class_name is None:
+    if viewer is not None and not viewer.has_role(Role.COLLEGE_ADMIN):
+        if (own := viewer.class_for_year(year_id)) is None:
             return []
-        query = query.where(User.class_name == user.class_name)
+        query = query.where(YearClass.class_name == own)
     return list(db.scalars(query))
-
-
-def _active_students(db: Session) -> list[User]:
-    return list(
-        db.scalars(
-            select(User).where(
-                User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
-            )
-        )
-    )
 
 
 def _ocr(data: bytes, filename: str, provider: AiProvider) -> str:
@@ -196,7 +188,7 @@ def award_match(
     year = get_year(db, year_id)
     item = catalog_of(year.rule_version).item(catalog_code)
     lower = filename.lower()
-    visible = _visible_students(db, user)
+    visible = _students(db, year_id, user)
     options = [(o.code, o.name) for o in item.options]
     columns: dict[str, str] = {}
     ignored: list[str] = []
@@ -205,8 +197,8 @@ def award_match(
     if lower.endswith(_TEXT_SUFFIXES + _IMAGE_SUFFIXES):
         if not item.options and item.unit_score is None:
             raise AppError(f"“{item.name}”需要人工给分，无法按名单比对")
-        everyone = _active_students(db)
-        refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_name)
+        everyone = _students(db, year_id)
+        refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_for_year(year_id))
                 for s in everyone]  # fmt: skip
         notes: dict[tuple[int, int], str] = {}
         text, used_ocr = read_award_text(
@@ -264,10 +256,9 @@ def award_match(
         listed = [s.student_id for s in report.suggestions]
         known = set(db.scalars(select(User.username).where(User.username.in_(listed))))
         hidden = known - set(by_username)
-        own = class_key(user.class_name)
+        own = class_key(user.class_for_year(year_id))
         for s in report.suggestions:  # 按姓名没找到的：名单写的班级不是本班，也不显示
-            code = normalize_class(s.student_id.split(" ")[0]) if " " in s.student_id else None
-            if code is not None and class_key(code) != own:
+            if s.source_class is not None and class_key(s.source_class) != own:
                 hidden.add(s.student_id)
     scope = identity_scope(catalog_code) if year.rule_version.rule_id == DOCUMENT else None
     option_names = dict(options)
@@ -296,6 +287,7 @@ def award_match(
             MatchSuggestionOut(
                 row=s.row,
                 student_username=s.student_id,
+                source_class=s.source_class,
                 student_name=None if account is None else account.name,
                 status=s.status,
                 route=route,
