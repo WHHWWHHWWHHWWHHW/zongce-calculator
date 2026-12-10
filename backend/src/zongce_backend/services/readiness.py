@@ -16,18 +16,17 @@ from ..models import (
     CollegeRecord,
     Declaration,
     DeclarationStatus,
-    Role,
     ScoreField,
     ScoreInputIssue,
     ScoreResult,
     User,
-    UserRole,
     YearClass,
 )
 from ..models.entities import DeductionRegister
 from ..schemas.events import DeductionEntry
 from ..schemas.scores import ReadinessRow
 from . import events
+from .years import roster_filter
 
 LABELS = {
     ScoreField.GPA: "学年 GPA",
@@ -69,7 +68,7 @@ def check(
     roster = (
         select(User)
         .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
-        .where(User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT))
+        .where(roster_filter(year))
     )
     if class_name is not None:
         roster = roster.where(YearClass.class_name == class_name)

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    false,
     insert,
     literal,
     select,
@@ -107,6 +108,8 @@ class YearClass(Base):
     year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     class_name: Mapped[str | None] = mapped_column(String(64), index=True)
+
+    archived_student: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 def year_class(

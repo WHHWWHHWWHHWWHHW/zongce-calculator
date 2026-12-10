@@ -131,7 +131,7 @@ def export(
     readiness.require_ready(db, year, class_name)
     scores = scoring.stored_scores(db, actor, year.id, class_name)
     if not scores:
-        raise AppError("所选班级没有可报送的在籍学生")
+        raise AppError("所选学年和班级没有可报送的学生成绩")
     book, year_code, codes = _template(template, year.name)
     confirmed = _confirmed_grades(
         grades_name, grades_data, codes, {s.student.username for s in scores}

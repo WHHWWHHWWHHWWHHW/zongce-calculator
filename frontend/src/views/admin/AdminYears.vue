@@ -182,12 +182,10 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
     </el-form>
     <div v-if="lookup === identity()">
       <p>本学年归属班级为 {{ originalClass || '待核定' }}</p>
-      <el-form
-        v-if="years.years.find((y) => y.id === roster.year)?.status !== 'closed'"
-        inline
-        class="toolbar"
-        @submit.prevent="saveClass"
-      >
+      <p v-if="years.years.find((y) => y.id === roster.year)?.status === 'closed'">
+        学年已结束。更正会更新历史成绩和导出的班级归属，已发布的公示保留原快照。
+      </p>
+      <el-form inline class="toolbar" @submit.prevent="saveClass">
         <el-input
           v-model.trim="roster.className"
           aria-label="核定班级"

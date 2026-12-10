@@ -1,12 +1,13 @@
 """学年：创建、状态流转。"""
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from .. import audit
 from ..db import begin_score_snapshot
 from ..errors import AppError, ConflictError, NotFoundError
-from ..models import AcademicYear, User, YearClass, YearStatus
+from ..models import AcademicYear, Role, ScoreResult, User, UserRole, YearClass, YearStatus
 from .rules import get_rule_version
 
 # 允许的状态流转：未开放 → 申报中 ⇄ 审核中 → 已结束
@@ -16,6 +17,16 @@ _TRANSITIONS = {
     YearStatus.REVIEWING: {YearStatus.OPEN, YearStatus.CLOSED},
     YearStatus.CLOSED: set(),
 }
+
+
+def active_student() -> ColumnElement[bool]:
+    return User.is_active.is_(True) & User.role_rows.any(UserRole.role == Role.STUDENT)
+
+
+def roster_filter(year: AcademicYear) -> ColumnElement[bool]:
+    if year.status == YearStatus.CLOSED:
+        return YearClass.archived_student.is_(True)
+    return active_student()
 
 
 def create_year(db: Session, actor: User, name: str, rule_version_id: int) -> AcademicYear:
@@ -57,7 +68,6 @@ def update_class(
     db: Session, actor: User, year_id: int, username: str, name: str, reason: str
 ) -> YearClass:
     begin_score_snapshot(db, write=True)
-    require_not_closed(get_year(db, year_id))
     row = roster_entry(db, year_id, username, lock=True)
     if row.class_name != name:
         audit.record(
@@ -81,13 +91,28 @@ def list_years(db: Session) -> list[AcademicYear]:
 
 
 def set_status(db: Session, actor: User, year_id: int, status: YearStatus) -> AcademicYear:
-    year = get_year(db, year_id)
+    begin_score_snapshot(db, write=True)
+    year = db.scalar(select(AcademicYear).where(AcademicYear.id == year_id).with_for_update())
+    if year is None:
+        raise NotFoundError("学年不存在")
     if status not in _TRANSITIONS[year.status]:
         raise AppError(f"学年状态不能从 {year.status.value} 变为 {status.value}")
     audit.record(
         db, actor=actor, action="year.status_changed", entity_type="academic_year",
         entity_id=year.id, field="status", before=year.status.value, after=status.value,
     )  # fmt: skip
+    if status == YearStatus.CLOSED:
+        saved = select(ScoreResult.student_id).where(ScoreResult.year_id == year_id)
+        active = select(User.id).where(active_student())
+        db.execute(
+            update(YearClass)
+            .where(
+                YearClass.year_id == year_id,
+                YearClass.user_id.in_(active) | YearClass.user_id.in_(saved),
+            )
+            .values(archived_student=True)
+            .execution_options(synchronize_session=False)
+        )
     year.status = status
     db.commit()
     return year

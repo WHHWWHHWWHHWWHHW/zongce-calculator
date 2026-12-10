@@ -367,6 +367,24 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
         f"{root}/scores", headers=world.admin, params={"class_name": "测试B班"}
     ).json()
     assert [(s["student_username"], s["class_name"]) for s in prior] == [("TEST0101", "测试B班")]
+    published = client.post(
+        f"{root}/publications", headers=world.admin, json={"class_name": "测试B班"}
+    )
+    assert published.is_success
+    snapshot = published.json()
+    for status in ("reviewing", "closed"):
+        assert client.patch(
+            f"{root}/status", headers=world.admin, json={"status": status}
+        ).is_success
+    assert client.patch(
+        f"{API}/users/{uid}",
+        headers=world.admin,
+        json={"is_active": False, "roles": ["class_reviewer"]},
+    ).is_success
+    assert client.get(f"{root}/scores", headers=world.s3).status_code == 401
+    archived = client.get(f"{root}/scores", headers=world.admin, params={"class_name": "测试B班"})
+    assert archived.json() == prior
+    assert client.get(f"{root}/scores", headers=world.reviewer).json() == []
     regular = client.get(
         f"{root}/rankings/export", headers=world.admin, params={"class_name": "测试B班"}
     )
@@ -395,6 +413,40 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
     assert client.post(url, headers=world.admin, params=query, files=files).status_code == 409
     files["grades"] = ("等级.csv", "学号,体质测试总评等级".encode())
     assert client.post(url, headers=world.admin, params=query, files=files).status_code == 409
+
+    correction = {"class_name": "历史核定班", "reason": "学院留存的该学年纸质名册第六行"}
+    path = f"{root}/classes/TEST0101"
+    assert client.put(path, headers=world.reviewer, json=correction).status_code == 403
+    assert (
+        client.put(path, headers=world.admin, json={**correction, "reason": " "}).status_code == 422
+    )
+    assert client.put(path, headers=world.admin, json=correction).is_success
+    assert client.get(f"{root}/scores", headers=world.admin, params=query).json() == []
+    new_query = {"class_name": correction["class_name"]}
+    corrected = client.get(f"{root}/scores", headers=world.admin, params=new_query).json()
+    assert corrected == [{**prior[0], **new_query}]
+    publication = client.get(f"{API}/publications/{snapshot['id']}", headers=world.admin)
+    assert publication.json()["rows"] == snapshot["rows"]
+    assert publication.json()["class_name"] == "测试B班"
+    assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).status_code == 400
+    files["grades"] = ("等级.csv", "学号,体质测试总评等级\nTEST0101,良好".encode())
+    moved = client.post(url, headers=world.admin, params=new_query, files=files)
+    assert moved.is_success, moved.text[:200] if not moved.is_success else ""
+    assert xlrd.open_workbook(file_contents=moved.content).sheets()[0].row_values(
+        1
+    ) == sheet.row_values(1)
+
+    # A 班还有关账时未核算的学生：即使停用也必须报告缺项。
+    other = next(s["id"] for s in students if s["username"] == "TEST0002")
+    assert client.patch(
+        f"{API}/users/{other}", headers=world.admin, json={"is_active": False}
+    ).is_success
+    checks = client.get(
+        f"{root}/scores/readiness", headers=world.admin, params={"class_name": "测试A班"}
+    )
+    assert any(
+        r["student_username"] == "TEST0002" and "尚未核算" in r["issues"] for r in checks.json()
+    )
 
 
 def test_deduction_invalid_or_duplicate() -> None:

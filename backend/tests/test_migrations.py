@@ -16,7 +16,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import CheckConstraint, insert, inspect, select
+from sqlalchemy import CheckConstraint, insert, inspect, select, update
 from sqlalchemy.orm import Session
 
 from backend_helpers import REPO_ROOT, RULES
@@ -31,6 +31,7 @@ from zongce_backend.models import (
     Role,
     ScoreField,
     ScoreInputIssue,
+    ScoreResult,
     User,
     UserRole,
     YearClass,
@@ -175,21 +176,71 @@ def test_old_publication_class_and_unverified_credit_import(tmp_path: Path) -> N
         db.commit()
     with engine.begin() as conn:
         config.attributes["connection"] = conn
+        command.upgrade(config, "0006")
+        conn.execute(
+            update(AcademicYear).where(AcademicYear.id == 1).values(status=YearStatus.CLOSED)
+        )
+        conn.execute(update(User).where(User.id == 1).values(is_active=False))
+        conn.execute(
+            insert(ScoreResult).values(
+                year_id=1,
+                student_id=1,
+                rule_version_id=1,
+                computed_by=1,
+                gpa=Decimal("3"),
+                final_score=Decimal("3"),
+                quality_total=Decimal("60"),
+                ability_total=Decimal("0"),
+                detail={},
+            )
+        )
+        # 实际导入因日期被拒，即使库里有更早的积分，也不能把它当作本次原值。
+        conn.execute(
+            insert(ScoreInputIssue).values(
+                year_id=1,
+                student_id=1,
+                batch_id=1,
+                identity_key="test-rejected",
+                field="second_classroom",
+                kind="period",
+                source_row=4,
+                message="旧截止日条件",
+            )
+        )
         command.upgrade(config, "head")
     with Session(engine) as db:
         assert db.scalar(select(YearClass.class_name)) == "原班"
-        issue = db.scalars(select(ScoreInputIssue)).one()
+        assert db.scalar(select(YearClass.archived_student)) is True
+        rejected = db.scalars(select(ScoreInputIssue).where(ScoreInputIssue.source_row == 4)).one()
+        assert (rejected.resolved, rejected.kind) == (False, "missing")
+        issue = db.scalars(select(ScoreInputIssue).where(ScoreInputIssue.source_row == 0)).one()
         assert (issue.kind, issue.identity_key, issue.resolved, issue.batch_id) == (
             "period",
             "1.second_classroom",
-            False,
+            True,
             1,
         )
         assert db.scalar(select(CollegeRecord.value)) == Decimal("7")
     with engine.begin() as conn:
         config.attributes["connection"] = conn
+        # 模拟关账后停用、且关账时尚无成绩的学生。回退会使该生从缺项名单消失。
+        sample = conn.begin_nested()
+        conn.execute(
+            insert(User).values(
+                id=2, username="TEST002", name="学生乙", password_hash="unused", is_active=False
+            )
+        )
+        conn.execute(
+            insert(YearClass).values(year_id=1, user_id=2, class_name="原班", archived_student=True)
+        )
+        with pytest.raises(RuntimeError, match="丢失关账时的学生名册"):
+            command.downgrade(config, "0006")
+        sample.rollback()
         with pytest.raises(RuntimeError, match="丢失历史班级"):
             command.downgrade(config, "0005")
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
     engine.dispose()
 
 

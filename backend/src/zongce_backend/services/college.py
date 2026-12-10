@@ -5,7 +5,6 @@ import json
 import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
-from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -201,8 +200,6 @@ class _Sheet:
     student: int | None
     class_col: int | None
     name_col: int | None
-    check_period: bool = False
-    period_end: int | None = None
     columns: dict[int, ScoreField] = dc_field(default_factory=dict)
     ignored: list[str] = dc_field(default_factory=list)
 
@@ -215,23 +212,6 @@ def _sheet_columns(header: list[str], source: str = "", *, document: bool = Fals
     if sheet.student is None and (sheet.class_col is None or sheet.name_col is None):
         raise AppError("表头缺少“学号”列（没有学号时，需要“班级”和“姓名”两列）")
     labels = [normalize_label(label) for label in header]
-    end_headers = {
-        "参与结束时间",
-        "参与结束日期",
-        "统计结束日期",
-        "统计截止日期",
-        "结束日期",
-        "截止日期",
-    }
-    end_columns = [i for i, label in enumerate(labels) if label in end_headers]
-    sheet.check_period = document and (
-        bool(end_columns)
-        or "参与开始时间" in labels
-        or "积分总和" in labels
-        or any(word in source for word in ("到梦空间", "学分汇总"))
-    )
-    if len(end_columns) == 1:
-        sheet.period_end = end_columns[0]
     gpa_cols = [i for i, label in enumerate(labels) if match_field(label) is ScoreField.GPA]
     course_words = ("通选课", "通识选修")
     course_table = any(word in source for word in course_words)
@@ -274,23 +254,6 @@ def _sheet_columns(header: list[str], source: str = "", *, document: bool = Fals
         else:
             sheet.columns[col] = score_field
     return sheet
-
-
-def _credit_period_issue(end: str, year: AcademicYear) -> str | None:
-    """核对原汇总的截止日期。较早导出的积分同样可用。"""
-    raw = end.strip().replace("年", "-").replace("月", "-").replace("日", "")
-    raw = re.sub(r"[./]", "-", raw)
-    try:
-        cutoff = date(int(year.name.split("-")[1]), 9, 1)
-        if re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", raw):
-            ended = datetime.strptime(raw, "%Y-%m-%d").date()
-        else:
-            ended = datetime.fromisoformat(raw).date()
-    except (IndexError, ValueError):
-        return "无法核实到梦空间参与结束日期，请核对学年及原表的参与结束时间"
-    if ended >= cutoff:
-        return f"到梦空间汇总截止 {ended}，须早于 {cutoff}，请核实该学年的积分"
-    return None
 
 
 class _Students:
@@ -430,14 +393,7 @@ def import_table(
                 issue: tuple[str, str] | None = None
                 numbers = extract_numbers(text)
                 value, ratings = None, None
-                period_issue = (
-                    _credit_period_issue(cell(row, plan.period_end), year)
-                    if plan.check_period and score_field is ScoreField.SECOND_CLASSROOM
-                    else None
-                )
-                if period_issue:
-                    issue = ("period", period_issue)
-                elif not text:
+                if not text:
                     if score_field in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION):
                         continue
                     issue = ("missing", f"{LABELS[score_field]} 缺失")

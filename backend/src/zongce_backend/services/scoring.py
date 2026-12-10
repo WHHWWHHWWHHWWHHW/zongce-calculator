@@ -31,7 +31,6 @@ from ..models import (
     ScoreInputIssue,
     ScoreResult,
     User,
-    UserRole,
     YearClass,
     utcnow,
 )
@@ -41,7 +40,7 @@ from ..schemas.scores import MoralInput, PreviewRequest
 from . import events
 from .readiness import input_text
 from .rules import catalog_of, get_rule_version, ruleset_of
-from .years import get_year, require_not_closed
+from .years import get_year, require_not_closed, roster_filter
 
 
 def _dec(value: str | None) -> Decimal | None:
@@ -233,7 +232,7 @@ def compute_year(
     query = (
         select(User)
         .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
-        .where(User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT))
+        .where(roster_filter(year))
         .order_by(User.username)
     )
     if class_name:
@@ -281,16 +280,12 @@ def compute_year(
 def stored_scores(
     db: Session, user: User, year_id: int, class_name: str | None
 ) -> list[ScoreResult]:
-    get_year(db, year_id)
+    year = get_year(db, year_id)
     query = (
         select(ScoreResult)
         .join(User, User.id == ScoreResult.student_id)
         .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year_id))
-        .where(
-            ScoreResult.year_id == year_id,
-            User.is_active.is_(True),
-            User.role_rows.any(UserRole.role == Role.STUDENT),
-        )
+        .where(ScoreResult.year_id == year_id, roster_filter(year))
         .order_by(YearClass.class_name, User.username)
     )
     if user.has_role(Role.COLLEGE_ADMIN):

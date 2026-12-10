@@ -19,6 +19,11 @@ test('管理员核定一个学年的归属班级并保留当前账号班级', as
       })
     ).ok(),
   ).toBeTruthy()
+  for (const status of ['open', 'reviewing', 'closed']) {
+    expect(
+      (await request.patch(`${API}/years/${yearId}/status`, { headers, data: { status } })).ok(),
+    ).toBeTruthy()
+  }
   await uiLogin(page, ADMIN, ADMIN_PASSWORD)
   await page.goto('/admin')
   await page.getByRole('tab', { name: '学年与规则' }).click()
@@ -27,6 +32,7 @@ test('管理员核定一个学年的归属班级并保留当前账号班级', as
   await panel.getByRole('textbox', { name: '名册账号' }).fill(username)
   await panel.getByRole('button', { name: '查询归属班级' }).click()
   await expect(panel).toContainText('本学年归属班级为 现班')
+  await expect(panel).toContainText('学年已结束。更正会更新历史成绩和导出的班级归属')
   await panel.getByRole('textbox', { name: '核定班级' }).fill('学年原班')
   await panel.getByRole('textbox', { name: '班级核定依据' }).fill('测试学年名册第 2 行')
   await panel.getByRole('button', { name: '保存学年班级' }).click()

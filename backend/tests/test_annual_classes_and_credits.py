@@ -1,4 +1,4 @@
-"""学年归属和到梦空间学年截止日期的接口回归。"""
+"""学年归属和学校第二课堂汇总的接口回归。"""
 
 import json
 from datetime import datetime
@@ -12,7 +12,7 @@ from zongce_backend.models import AcademicYear, AuditLog
 from zongce_backend.services.rules import create_rule_version
 
 
-def test_credit_cutoff_accepts_early_end_and_holds_late_total(
+def test_school_credit_totals_accept_optional_dates(
     client: TestClient, world: World, db: Session
 ) -> None:
     rule = json.loads((REPO_ROOT / "rules/ujn-2020-023.json").read_text("utf8"))
@@ -44,15 +44,9 @@ def test_credit_cutoff_accepts_early_end_and_holds_late_total(
     assert result["changed"] == 4
     for day in ("2026-09-01", "2026-09-09", "", "2026-02-30"):
         result = submit([header, ["TEST0002", day, 9, 4]])
-        assert len(result["errors"]) == 1
-        assert (
-            "参与结束日期" in result["errors"][0]["message"]
-            or "早于 2026-09-01" in result["errors"][0]["message"]
-        )
-        assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).is_success
-        score = client.get(f"{root}/scores", headers=world.s1).json()[0]
-        assert score["detail"]["inputs"].get("second_classroom") is None
-    assert submit([["学号", "积分总和"], ["TEST0002", 9]])["errors"]
+        assert not result["errors"]
+    assert not submit([["学号", "积分总和"], ["TEST0002", 9]])["errors"]
+    assert submit([header, ["TEST0002", "2026-09-09", "待定", 4]])["errors"]
     assert not submit([header, ["TEST0002", "2026/8/30", 8, 4]])["errors"]
     assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).is_success
     score = client.get(f"{root}/scores", headers=world.s1).json()[0]
