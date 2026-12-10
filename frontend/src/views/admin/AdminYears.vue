@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 
-import { type Schemas, unwrap } from '@/api/client'
+import { ApiError, type Schemas, unwrap } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useYearStore } from '@/stores/year'
 import { errorMessage } from '@/utils/errors'
@@ -20,6 +20,11 @@ const NEXT: Record<YearStatus, YearStatus[]> = {
   closed: [],
 }
 
+const props = defineProps<{ target?: { year: number; username: string } }>()
+const rosterHeading = ref<HTMLElement>()
+const closeIssues = ref<Schemas['ReadinessRow'][]>([])
+const closeYear = ref('')
+const showIssues = ref(false)
 const auth = useAuthStore()
 const years = useYearStore()
 const rules = ref<Schemas['RuleVersionOut'][]>([])
@@ -55,6 +60,19 @@ async function lookupClass(): Promise<void> {
     ElMessage.error(errorMessage(e))
   }
 }
+watch(
+  () => props.target,
+  async (target) => {
+    if (!target) return
+    roster.year = target.year
+    roster.username = target.username
+    await lookupClass()
+    await nextTick()
+    rosterHeading.value?.focus()
+  },
+  { immediate: true },
+)
+
 async function saveClass(): Promise<void> {
   if (!roster.year || lookup.value !== identity()) return
   const key = identity()
@@ -114,7 +132,18 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
     ElMessage.success(`${year.name}：${YEAR_STATUS[status]}`)
     await years.load()
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    if (
+      status === 'closed' &&
+      e instanceof ApiError &&
+      e.status === 409 &&
+      Array.isArray(e.details)
+    ) {
+      closeYear.value = year.name
+      closeIssues.value = e.details
+      showIssues.value = true
+    } else {
+      ElMessage.error(errorMessage(e))
+    }
   }
 }
 </script>
@@ -159,7 +188,21 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
       </el-table-column>
     </el-table>
 
-    <h3>学年综测归属班级</h3>
+    <el-dialog v-model="showIssues" :title="`${closeYear} 学年尚不能关闭`" width="min(680px, 94vw)">
+      <p>请按下表补录或复核资料，完成核算后再次关闭学年。</p>
+      <el-table :data="closeIssues" max-height="420" size="small">
+        <el-table-column prop="student_username" label="学号" min-width="95" />
+        <el-table-column label="姓名" min-width="75">
+          <template #default="{ row }">{{ row.student_name || '待匹配原表行' }}</template>
+        </el-table-column>
+        <el-table-column prop="class_name" label="学年班级" min-width="90" />
+        <el-table-column label="待处理事项" min-width="175">
+          <template #default="{ row }">{{ row.issues.join('、') }}</template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
+    <h3 ref="rosterHeading" tabindex="-1">学年综测归属班级</h3>
     <el-form inline class="toolbar" @submit.prevent="lookupClass">
       <el-select
         v-model="roster.year"

@@ -4,7 +4,7 @@ import copy
 
 from fastapi.testclient import TestClient
 
-from backend_helpers import API, CATALOG, RULES, World
+from backend_helpers import API, CATALOG, RULES, World, upload, xlsx
 
 
 def test_rule_versions(client: TestClient, world: World) -> None:
@@ -62,8 +62,34 @@ def test_years(client: TestClient, world: World) -> None:
         return client.patch(url, json={"status": status}, headers=world.admin).status_code
 
     assert move("closed") == 400  # 未开放不能直接结束
-    for status in ("open", "reviewing", "open", "reviewing", "closed"):
+    for status in ("open", "reviewing", "open", "reviewing"):
         assert move(status) == 200
+    close = client.patch(
+        f"{API}/years/{year_id}/status", json={"status": "closed"}, headers=world.admin
+    )
+    assert close.status_code == 409
+    rows = close.json()["error"]["details"]
+    accounts = ["TEST0001", "TEST0002", "TEST0003", "TEST0101"]
+    assert {r["student_username"] for r in rows} == set(accounts)
+    assert all(r["student_name"] and "尚未核算" in r["issues"] for r in rows)
+    assert (
+        next(
+            y["status"]
+            for y in client.get(f"{API}/years", headers=world.admin).json()
+            if y["id"] == year_id
+        )
+        == "reviewing"
+    )
+    raw: list[list[object]] = [
+        ["学号", "学年平均学分绩点", "综合素质总分"],
+        *[[name, 3, 80] for name in accounts],
+    ]
+    root = f"{API}/years/{year_id}"
+    assert not client.post(
+        root + "/college-data/import", headers=world.admin, files=upload("合成.xlsx", xlsx(raw))
+    ).json()["errors"]
+    assert client.post(root + "/scores/compute", headers=world.admin, json={}).is_success
+    assert move("closed") == 200
     assert move("open") == 400
     assert (
         client.patch(

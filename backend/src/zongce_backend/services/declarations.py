@@ -102,7 +102,7 @@ def _suggest(
 def create(db: Session, user: User, data: DeclarationCreate) -> Declaration:
     if not user.has_role(Role.STUDENT):
         raise ForbiddenError("只有学生账号可以申报")
-    year = get_year(db, data.year_id)
+    year = get_year(db, data.year_id, for_write=True)
     _require_open(year)
     suggested = _suggest(
         db, year, data.catalog_code, data.option_code, data.team_size, data.team_position,
@@ -130,7 +130,7 @@ def create(db: Session, user: User, data: DeclarationCreate) -> Declaration:
 
 def update(db: Session, user: User, declaration_id: int, data: DeclarationUpdate) -> Declaration:
     d = _owned(db, user, declaration_id)
-    year = get_year(db, d.year_id)
+    year = get_year(db, d.year_id, for_write=True)
     _require_open(year)
     if d.status not in _EDITABLE:
         raise AppError("只有草稿或被驳回的申报可以修改")
@@ -151,7 +151,7 @@ def update(db: Session, user: User, declaration_id: int, data: DeclarationUpdate
 
 def submit(db: Session, user: User, declaration_id: int) -> Declaration:
     d = _owned(db, user, declaration_id)
-    _require_open(get_year(db, d.year_id))
+    _require_open(get_year(db, d.year_id, for_write=True))
     if d.status not in _EDITABLE:
         raise AppError("只有草稿或被驳回的申报可以提交")
     d.status = DeclarationStatus.SUBMITTED
@@ -162,7 +162,7 @@ def submit(db: Session, user: User, declaration_id: int) -> Declaration:
 
 def withdraw(db: Session, user: User, declaration_id: int) -> Declaration:
     d = _owned(db, user, declaration_id)
-    _require_open(get_year(db, d.year_id))
+    _require_open(get_year(db, d.year_id, for_write=True))
     if d.status not in (*_EDITABLE, DeclarationStatus.SUBMITTED):
         raise AppError("已通过或已撤回的申报不能撤回")
     d.status = DeclarationStatus.WITHDRAWN
@@ -219,7 +219,7 @@ def add_evidence(
     storage: FileStorage,
 ) -> EvidenceFile:
     d = _owned(db, user, declaration_id)
-    _require_open(get_year(db, d.year_id))
+    _require_open(get_year(db, d.year_id, for_write=True))
     if d.status not in _EDITABLE:
         raise AppError("只有草稿或被驳回的申报可以上传材料")
     if not data:
@@ -263,7 +263,7 @@ def read_evidence(
 def delete_evidence(db: Session, user: User, evidence_id: int, storage: FileStorage) -> None:
     evidence = _evidence(db, evidence_id)
     d = _owned(db, user, evidence.declaration_id)
-    _require_open(get_year(db, d.year_id))
+    _require_open(get_year(db, d.year_id, for_write=True))
     if d.status not in _EDITABLE:
         raise AppError("只有草稿或被驳回的申报可以删除材料")
     stored_name = evidence.stored_name
@@ -288,7 +288,7 @@ def review(db: Session, reviewer: User, declaration_id: int, req: ReviewRequest)
     )
     if d is None or not can_view(reviewer, d):
         raise NotFoundError("申报不存在")
-    year = get_year(db, d.year_id)
+    year = get_year(db, d.year_id, for_write=True)
     require_not_closed(year)
     if d.student_id == reviewer.id:
         raise ForbiddenError("不能审核自己的申报")

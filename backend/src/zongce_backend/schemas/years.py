@@ -28,6 +28,11 @@ class YearCreate(ApiModel):
     rule_version_id: int
 
 
+class UnassignedStudent(ApiModel):
+    username: str
+    name: str
+
+
 class YearClassOut(ApiModel):
     class_name: str | None
 

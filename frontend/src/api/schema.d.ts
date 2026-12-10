@@ -182,6 +182,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/years/{year_id}/unassigned-students': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** 核对全学年未归班学生 */
+    get: operations['unassigned_students_api_v1_years__year_id__unassigned_students_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/years/{year_id}/classes/{username}': {
     parameters: {
       query?: never
@@ -1556,6 +1573,8 @@ export interface components {
     }
     /** ReadinessRow */
     ReadinessRow: {
+      /** Student Name */
+      student_name?: string | null
       /** Student Username */
       student_username: string | null
       /** Class Name */
@@ -1745,6 +1764,13 @@ export interface components {
       /** Must Change Password */
       must_change_password: boolean
       user: components['schemas']['UserOut']
+    }
+    /** UnassignedStudent */
+    UnassignedStudent: {
+      /** Username */
+      username: string
+      /** Name */
+      name: string
     }
     /** UserImportResult */
     UserImportResult: {
@@ -2208,6 +2234,37 @@ export interface operations {
       }
     }
   }
+  unassigned_students_api_v1_years__year_id__unassigned_students_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['UnassignedStudent'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   get_class_api_v1_years__year_id__classes__username__get: {
     parameters: {
       query?: never
@@ -2299,6 +2356,13 @@ export interface operations {
         content: {
           'application/json': components['schemas']['YearOut']
         }
+      }
+      /** @description 无法关账。error.details 按学生或未匹配原表行列出 ReadinessRow 缺项。 */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Validation Error */
       422: {
@@ -3079,6 +3143,8 @@ export interface operations {
       /** @description Successful Response */
       200: {
         headers: {
+          /** @description 该次导出时全学年未归班学生人数 */
+          'X-Unassigned-Students'?: number
           [name: string]: unknown
         }
         content: {

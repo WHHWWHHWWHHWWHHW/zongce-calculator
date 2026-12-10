@@ -102,7 +102,7 @@ def save_register(
     db: Session, actor: User, year_id: int, username: str, body: DeductionUpdate
 ) -> None:
     begin_score_snapshot(db, write=True)
-    require_not_closed(get_year(db, year_id))
+    require_not_closed(get_year(db, year_id, for_write=True))
     student, old = student_register(db, year_id, username)
     if actor.id == student.id:
         raise AppError("不能核定本人的附减分")

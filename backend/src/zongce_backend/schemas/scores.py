@@ -150,6 +150,7 @@ class ComputeResult(ApiModel):
 
 
 class ReadinessRow(ApiModel):
+    student_name: str | None = None
     student_username: str | None
     class_name: str | None
     issues: list[str]

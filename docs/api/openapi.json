@@ -542,6 +542,57 @@
         ]
       }
     },
+    "/api/v1/years/{year_id}/unassigned-students": {
+      "get": {
+        "tags": [
+          "规则与学年"
+        ],
+        "summary": "核对全学年未归班学生",
+        "operationId": "unassigned_students_api_v1_years__year_id__unassigned_students_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnassignedStudent"
+                  },
+                  "title": "Response Unassigned Students Api V1 Years  Year Id  Unassigned Students Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/years/{year_id}/classes/{username}": {
       "get": {
         "tags": [
@@ -705,6 +756,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "无法关账。error.details 按学生或未匹配原表行列出 ReadinessRow 缺项。"
           },
           "422": {
             "description": "Validation Error",
@@ -2056,6 +2110,14 @@
             "description": "Successful Response",
             "content": {
               "application/vnd.ms-excel": {}
+            },
+            "headers": {
+              "X-Unassigned-Students": {
+                "description": "该次导出时全学年未归班学生人数",
+                "schema": {
+                  "type": "integer"
+                }
+              }
             }
           },
           "422": {
@@ -5250,6 +5312,17 @@
       },
       "ReadinessRow": {
         "properties": {
+          "student_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Name"
+          },
           "student_username": {
             "anyOf": [
               {
@@ -5780,6 +5853,24 @@
           "user"
         ],
         "title": "TokenResponse"
+      },
+      "UnassignedStudent": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "name"
+        ],
+        "title": "UnassignedStudent"
       },
       "UserImportResult": {
         "properties": {

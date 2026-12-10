@@ -1,16 +1,18 @@
 """规则版本与学年。"""
 
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..catalog import AbilityCatalog
-from ..deps import AdminUser, CurrentUser, DbSession
-from ..models import RuleVersion
+from ..deps import AdminUser, CurrentUser, DbSession, get_db
+from ..models import RuleVersion, User
 from ..schemas.years import (
     RuleVersionCreate,
     RuleVersionOut,
+    UnassignedStudent,
     YearClassOut,
     YearClassUpdate,
     YearCreate,
@@ -64,6 +66,14 @@ def create_year(body: YearCreate, admin: AdminUser, db: DbSession) -> YearOut:
     return YearOut.model_validate(service.create_year(db, admin, body.name, body.rule_version_id))
 
 
+@router.get("/years/{year_id}/unassigned-students", summary="核对全学年未归班学生")
+def unassigned_students(year_id: int, _: AdminUser, db: DbSession) -> list[UnassignedStudent]:
+    roster = service.unassigned_students(service.get_year(db, year_id)).order_by(User.username)
+    return [
+        UnassignedStudent(username=username, name=name) for username, name in db.execute(roster)
+    ]
+
+
 @router.get(
     "/years/{year_id}/classes/{username}",
     response_model=YearClassOut,
@@ -85,8 +95,21 @@ def update_class(
     return YearClassOut(class_name=row.class_name)
 
 
-@router.patch("/years/{year_id}/status", response_model=YearOut, summary="学年状态流转")
-def set_status(year_id: int, body: YearStatusUpdate, admin: AdminUser, db: DbSession) -> YearOut:
+@router.patch(
+    "/years/{year_id}/status",
+    response_model=YearOut,
+    summary="学年状态流转",
+    responses={
+        409: {"description": "无法关账。error.details 按学生或未匹配原表行列出 ReadinessRow 缺项。"}
+    },
+)
+def set_status(
+    year_id: int,
+    body: YearStatusUpdate,
+    admin: AdminUser,
+    db: Annotated[Session, Depends(get_db, use_cache=False)],
+) -> YearOut:
+    # 独立事务先锁定学年，再读取核算资料，避免沿用鉴权时的 MySQL 读快照。
     return YearOut.model_validate(service.set_status(db, admin, year_id, body.status))
 
 

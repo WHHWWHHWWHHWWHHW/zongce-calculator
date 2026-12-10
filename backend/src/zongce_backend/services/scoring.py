@@ -226,7 +226,7 @@ def compute_year(
 ) -> tuple[int, int]:
     """核算一个学年（可限定班级）全部在籍学生，返回 (核算人数, 综测成绩变化人数)。"""
     begin_score_snapshot(db, write=True)
-    year = get_year(db, year_id)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
     ruleset = ruleset_of(year.rule_version)
     query = (

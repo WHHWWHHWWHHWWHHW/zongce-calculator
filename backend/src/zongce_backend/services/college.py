@@ -141,7 +141,7 @@ def _clear_issue(db: Session, actor: User, issue: ScoreInputIssue, reason: str) 
 
 
 def resolve_unmatched(db: Session, actor: User, year_id: int, issue_id: int, reason: str) -> None:
-    require_not_closed(get_year(db, year_id))
+    require_not_closed(get_year(db, year_id, for_write=True))
     issue = db.get(ScoreInputIssue, issue_id)
     if issue is None or issue.year_id != year_id or issue.kind != "unmatched":
         raise NotFoundError("未找到待核对的名册行")
@@ -300,7 +300,7 @@ def import_table(
     db: Session, actor: User, year_id: int, filename: str, data: bytes
 ) -> CollegeImportResult:
     """导入学院成绩表。Excel 的每个工作表分别识别表头（如按年级分表的志愿章汇总）。"""
-    year = get_year(db, year_id)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
     tables = [(name, rows) for name, rows in read_sheets(filename, data) if rows]
     if not tables:
@@ -482,7 +482,7 @@ def update_record(
     db: Session, actor: User, year_id: int, username: str, field: ScoreField,
     change: CollegeRecordUpdate,
 ) -> CollegeRecord:  # fmt: skip
-    year = get_year(db, year_id)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
     student = db.scalar(select(User).where(User.username == username))
     if student is None or not student.is_active or not student.has_role(Role.STUDENT):

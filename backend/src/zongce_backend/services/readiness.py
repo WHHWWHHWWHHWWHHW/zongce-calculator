@@ -62,6 +62,7 @@ def check(
     *,
     student_id: int | None = None,
     show_unmatched: bool = False,
+    closing: bool = False,
 ) -> list[ReadinessRow]:
     begin_score_snapshot(db)
     class_name = class_name or None
@@ -84,6 +85,7 @@ def check(
     ):
         records[record.student_id][record.field] = record
     problems: dict[int, dict[ScoreField, str]] = defaultdict(dict)
+    exempt_fitness: set[int] = set()
     output: list[ReadinessRow] = []
     for issue in db.scalars(
         select(ScoreInputIssue)
@@ -93,6 +95,8 @@ def check(
         if issue.student_id is not None:
             if issue.field is not None:
                 problems[issue.student_id][ScoreField(issue.field)] = issue.message
+                if issue.field == ScoreField.FITNESS_TEST and issue.kind == "exempt":
+                    exempt_fitness.add(issue.student_id)
         elif student_id is None and (
             class_name is None
             or issue.class_name is None
@@ -157,7 +161,25 @@ def check(
         issues = [
             flagged.get(f, f"{LABELS[f]} 缺失") for f in required if inputs.get(f) in (None, [])
         ]
-        if student.class_for_year(year.id) is None:
+        if closing and year.rule_version.rule_id == events.DOCUMENT:
+            # 附件 3 的公益劳动次数只能取自学院记录；体测总分还可来自报送时的等级表。
+            service = current.get(ScoreField.PUBLIC_SERVICE)
+            count = service.value if service else None
+            if direct and (count is None or ScoreField.PUBLIC_SERVICE in flagged):
+                issues.append(flagged.get(ScoreField.PUBLIC_SERVICE, "公益劳动次数缺失"))
+            elif count is not None and (count < 0 or count != count.to_integral_value()):
+                issues.append("报送的公益劳动次数须为非负整数")
+            fitness = current.get(ScoreField.FITNESS_TEST)
+            if direct and ScoreField.FITNESS_TEST in flagged and student.id not in exempt_fitness:
+                issues.append(flagged[ScoreField.FITNESS_TEST])
+            elif (
+                fitness
+                and fitness.value is not None
+                and fitness.value < 0
+                and student.id not in exempt_fitness
+            ):
+                issues.append("报送的体测总分须为非负数")
+        if not (student.class_for_year(year.id) or "").strip():
             issues.append("学年综测归属班级待核定")
         for f in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION):
             if not direct and f in flagged:
@@ -197,6 +219,7 @@ def check(
             output.append(
                 ReadinessRow(
                     student_username=student.username,
+                    student_name=student.name,
                     class_name=student.class_for_year(year.id),
                     issues=issues,
                 )

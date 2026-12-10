@@ -1,6 +1,6 @@
 """学年：创建、状态流转。"""
 
-from sqlalchemy import select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -45,11 +45,38 @@ def create_year(db: Session, actor: User, name: str, rule_version_id: int) -> Ac
     return year
 
 
-def get_year(db: Session, year_id: int) -> AcademicYear:
-    year = db.get(AcademicYear, year_id)
+def get_year(db: Session, year_id: int, *, for_write: bool = False) -> AcademicYear:
+    if for_write:
+        begin_score_snapshot(db, write=True)
+        year = db.scalar(
+            select(AcademicYear)
+            .where(AcademicYear.id == year_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
+        )
+    else:
+        year = db.get(AcademicYear, year_id)
     if year is None:
         raise NotFoundError("学年不存在")
     return year
+
+
+def _students_to_archive(year_id: int) -> Select[int]:
+    saved = select(ScoreResult.student_id).where(ScoreResult.year_id == year_id)
+    return select(User.id).where(active_student() | User.id.in_(saved))
+
+
+def unassigned_students(year: AcademicYear) -> Select[str, str]:
+    members = (
+        YearClass.archived_student.is_(True)
+        if year.status == YearStatus.CLOSED
+        else YearClass.user_id.in_(_students_to_archive(year.id))
+    )
+    return (
+        select(User.username, User.name)
+        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
+        .where(members, func.coalesce(func.trim(YearClass.class_name), "") == "")
+    )
 
 
 def roster_entry(db: Session, year_id: int, username: str, *, lock: bool = False) -> YearClass:
@@ -97,25 +124,39 @@ def set_status(db: Session, actor: User, year_id: int, status: YearStatus) -> Ac
         raise NotFoundError("学年不存在")
     if status not in _TRANSITIONS[year.status]:
         raise AppError(f"学年状态不能从 {year.status.value} 变为 {status.value}")
+    previous = year.status
+    if status == YearStatus.CLOSED:
+        _close_year(db, year)
     audit.record(
         db, actor=actor, action="year.status_changed", entity_type="academic_year",
-        entity_id=year.id, field="status", before=year.status.value, after=status.value,
+        entity_id=year.id, field="status", before=previous.value, after=status.value,
     )  # fmt: skip
-    if status == YearStatus.CLOSED:
-        saved = select(ScoreResult.student_id).where(ScoreResult.year_id == year_id)
-        active = select(User.id).where(active_student())
+    year.status = status
+    db.commit()
+    return year
+
+
+def _close_year(db: Session, year: AcademicYear) -> None:
+    from .readiness import check  # 核算检查也使用学年服务。
+
+    # 在同一事务按归档名单检查，包括已停用但有当年成绩的学生；失败时撤回全部变更。
+    with db.begin_nested():
         db.execute(
             update(YearClass)
             .where(
-                YearClass.year_id == year_id,
-                YearClass.user_id.in_(active) | YearClass.user_id.in_(saved),
+                YearClass.year_id == year.id,
+                YearClass.user_id.in_(_students_to_archive(year.id)),
             )
             .values(archived_student=True)
             .execution_options(synchronize_session=False)
         )
-    year.status = status
-    db.commit()
-    return year
+        year.status = YearStatus.CLOSED
+        issues = check(db, year, show_unmatched=True, closing=True)
+        if issues:
+            raise ConflictError(
+                "本学年仍有未处理事项，请补齐后再关闭学年",
+                details=[row.model_dump() for row in issues],
+            )
 
 
 def require_not_closed(year: AcademicYear) -> None:

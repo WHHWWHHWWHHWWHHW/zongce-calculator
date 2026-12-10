@@ -11,6 +11,8 @@ import { useYearStore } from '@/stores/year'
 import { errorMessage } from '@/utils/errors'
 import { filenameFrom, saveBlob } from '@/utils/files'
 
+const props = defineProps<{ active: boolean }>()
+const emit = defineEmits<{ reviewClass: [year: number, username: string] }>()
 const auth = useAuthStore()
 const years = useYearStore()
 const form = reactive({ className: '', reason: '核算' })
@@ -27,7 +29,7 @@ async function loadRankings(): Promise<void> {
   checks.value = []
   ready.value = false
   const year = years.selectedId
-  if (year === null) return
+  if (year === null || !props.active) return
   const params = { path: { year_id: year }, query: { class_name: form.className || undefined } }
   try {
     const issues = unwrap(
@@ -45,7 +47,9 @@ async function loadRankings(): Promise<void> {
   }
 }
 
-watch([() => years.selectedId, () => form.className], loadRankings, { immediate: true })
+watch([() => years.selectedId, () => form.className, () => props.active], loadRankings, {
+  immediate: true,
+})
 
 async function resolveRow(id: number): Promise<void> {
   const year = years.selectedId
@@ -151,6 +155,11 @@ async function exportExcel(): Promise<void> {
       <h3>班级排名</h3>
       <RankTable :rows="rows" show-class />
     </template>
-    <SchoolExport :class-name="form.className" :ready="ready && !busy" />
+    <SchoolExport
+      :active="active"
+      :class-name="form.className"
+      :ready="ready && !busy"
+      @review-class="(year, username) => emit('reviewClass', year, username)"
+    />
   </section>
 </template>

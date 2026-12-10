@@ -3,6 +3,7 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Response, UploadFile
+from sqlalchemy import func
 
 from ..db import begin_score_snapshot
 from ..deps import AdminUser, AppSettings, CurrentUser, DbSession, ReviewerUser
@@ -22,7 +23,7 @@ from ..schemas.scores import (
     StoredScoreOut,
 )
 from ..services import college, events, ranking, readiness, school_export, scoring
-from ..services.years import get_year
+from ..services.years import get_year, unassigned_students
 from .users import read_upload
 
 router = APIRouter(tags=["成绩与核算"])
@@ -182,7 +183,17 @@ def save_deductions(
     "/years/{year_id}/school-export",
     summary="按学校附件 3 导出班级报送表",
     response_class=Response,
-    responses={200: {"content": {"application/vnd.ms-excel": {}}}},
+    responses={
+        200: {
+            "content": {"application/vnd.ms-excel": {}},
+            "headers": {
+                "X-Unassigned-Students": {
+                    "description": "该次导出时全学年未归班学生人数",
+                    "schema": {"type": "integer"},
+                }
+            },
+        }
+    },
 )
 def export_school(
     year_id: int,
@@ -211,6 +222,9 @@ def export_school(
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
             "X-School-Range-Warnings": str(warnings),
+            "X-Unassigned-Students": str(
+                db.scalar(unassigned_students(year).with_only_columns(func.count()))
+            ),
             "Cache-Control": "no-store",
         },
     )

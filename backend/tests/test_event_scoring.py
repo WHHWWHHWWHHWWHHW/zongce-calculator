@@ -15,9 +15,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend_helpers import API, CATALOG, REPO_ROOT, World, upload, xlsx
+from backend_helpers import API, CATALOG, REPO_ROOT, World, make_user, upload, xlsx
 from zongce_backend.errors import AppError
-from zongce_backend.models import AcademicYear, AuditLog, Declaration, ScoreResult
+from zongce_backend.models import AcademicYear, AuditLog, Declaration, Role, ScoreResult, YearClass
 from zongce_backend.schemas.events import DeductionEntry
 from zongce_backend.services.events import deduction_lines
 from zongce_backend.services.rules import create_rule_version
@@ -339,7 +339,7 @@ def _school_template() -> bytes:
     return stream.getvalue()
 
 
-def test_school_report(client: TestClient, world: World, document_year: str) -> None:
+def test_school_report(client: TestClient, world: World, document_year: str, db: Session) -> None:
     root = document_year
     raw = [
         ["学号", "学年平均学分绩点", "综合素质总分", "体测", "公益劳动"],
@@ -372,10 +372,29 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
     )
     assert published.is_success
     snapshot = published.json()
-    for status in ("reviewing", "closed"):
-        assert client.patch(
-            f"{root}/status", headers=world.admin, json={"status": status}
-        ).is_success
+    assert client.patch(
+        f"{root}/status", headers=world.admin, json={"status": "reviewing"}
+    ).is_success
+    held = client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"})
+    assert held.status_code == 409
+    assert {r["student_username"] for r in held.json()["error"]["details"]} == {
+        "TEST0001",
+        "TEST0002",
+        "TEST0003",
+    }
+    a_inputs = [
+        raw[0],
+        *[[name, "3", "80", "78", "0"] for name in ("TEST0001", "TEST0002", "TEST0003")],
+    ]
+    assert not client.post(
+        f"{root}/college-data/import",
+        headers=world.admin,
+        files=upload("合成甲.xlsx", xlsx(a_inputs)),
+    ).json()["errors"]
+    assert client.post(
+        f"{root}/scores/compute", headers=world.admin, json={"class_name": "测试A班"}
+    ).is_success
+    assert client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"}).is_success
     assert client.patch(
         f"{API}/users/{uid}",
         headers=world.admin,
@@ -384,7 +403,10 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
     assert client.get(f"{root}/scores", headers=world.s3).status_code == 401
     archived = client.get(f"{root}/scores", headers=world.admin, params={"class_name": "测试B班"})
     assert archived.json() == prior
-    assert client.get(f"{root}/scores", headers=world.reviewer).json() == []
+    assert all(
+        row["class_name"] == "测试A班"
+        for row in client.get(f"{root}/scores", headers=world.reviewer).json()
+    )
     regular = client.get(
         f"{root}/rankings/export", headers=world.admin, params={"class_name": "测试B班"}
     )
@@ -400,6 +422,7 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
     out = client.post(url, headers=world.admin, params=query, files=files)
     assert out.status_code == 200, out.text[:500] if not out.is_success else ""
     assert out.headers["X-School-Range-Warnings"] == "1"
+    assert out.headers["X-Unassigned-Students"] == "0"
     book = xlrd.open_workbook(file_contents=out.content)
     sheet = book.sheet_by_name("导入模板")
     assert tuple(sheet.row_values(0)) == HEADERS
@@ -436,8 +459,15 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
         1
     ) == sheet.row_values(1)
 
-    # A 班还有关账时未核算的学生：即使停用也必须报告缺项。
+    # 模拟旧版允许关账但未保存该学生成绩的历史档案。
     other = next(s["id"] for s in students if s["username"] == "TEST0002")
+    missing = db.scalars(
+        select(ScoreResult).where(
+            ScoreResult.year_id == world.year_id, ScoreResult.student_id == other
+        )
+    ).one()
+    db.delete(missing)
+    db.commit()
     assert client.patch(
         f"{API}/users/{other}", headers=world.admin, json={"is_active": False}
     ).is_success
@@ -447,6 +477,111 @@ def test_school_report(client: TestClient, world: World, document_year: str) -> 
     assert any(
         r["student_username"] == "TEST0002" and "尚未核算" in r["issues"] for r in checks.json()
     )
+
+
+def test_unassigned_students_and_school_export(
+    client: TestClient, world: World, document_year: str, db: Session
+) -> None:
+    root = document_year
+    student = make_user(db, "TESTX01", Role.STUDENT)
+    make_user(db, "TADMIN2", Role.COLLEGE_ADMIN)
+    endpoint = f"{root}/unassigned-students"
+    assert client.get(endpoint, headers=world.reviewer).status_code == 403
+    assert client.get(endpoint, headers=world.s1).status_code == 403
+    assert client.get(endpoint, headers=world.admin).json() == [
+        {"username": student.username, "name": student.name}
+    ]
+    raw: list[list[object]] = [
+        ["学号", "学年平均学分绩点", "综合素质总分", "体测", "公益劳动"],
+        ["TEST0101", 3, 80, 72, 0],
+        ["TESTX01", 3, 80, 72, 0],
+    ]
+    assert not client.post(
+        f"{root}/college-data/import", headers=world.admin, files=upload("表.xlsx", xlsx(raw))
+    ).json()["errors"]
+    assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).is_success
+    files = {
+        "template": ("附件3.xls", _school_template()),
+        "grades": ("等级.csv", "学号,体质测试总评等级\nTEST0101,及格\nTESTX01,及格".encode()),
+    }
+
+    def exported(count: int) -> list[str]:
+        response = client.post(
+            f"{root}/school-export",
+            headers=world.admin,
+            params={"class_name": "测试B班"},
+            files=files,
+        )
+        assert response.status_code == 200
+        assert response.headers["X-Unassigned-Students"] == str(count)
+        return list(
+            xlrd.open_workbook(file_contents=response.content).sheets()[0].col_values(1)[1:]
+        )
+
+    assert exported(1) == ["TEST0101"]
+    assert client.patch(
+        f"{root}/status", headers=world.admin, json={"status": "reviewing"}
+    ).is_success
+    assert client.patch(
+        f"{API}/users/{student.id}", headers=world.admin, json={"is_active": False}
+    ).is_success
+    # 已停用但有当年成绩的学生也会被归档，导出提示和关账都应包含此人。
+    assert exported(1) == ["TEST0101"]
+    held = client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"})
+    assert held.status_code == 409
+    assert any(
+        row["student_username"] == "TESTX01" and "学年综测归属班级待核定" in row["issues"]
+        for row in held.json()["error"]["details"]
+    )
+    assert not db.scalars(select(YearClass).where(YearClass.archived_student.is_(True))).all()
+    assert client.patch(
+        f"{API}/users/{student.id}", headers=world.admin, json={"is_active": True}
+    ).is_success
+    assert client.put(
+        f"{root}/classes/TESTX01",
+        headers=world.admin,
+        json={"class_name": "测试B班", "reason": "学年名册核定"},
+    ).is_success
+    assert client.get(endpoint, headers=world.admin).json() == []
+    assert exported(0) == ["TEST0101", "TESTX01"]
+
+
+def test_close_lists_unmatched_rows_stale_scores_and_invalid_report_counts(
+    client: TestClient, world: World, document_year: str
+) -> None:
+    root = document_year
+    header = ["学号", "学年平均学分绩点", "综合素质总分", "体测", "公益劳动"]
+    students = ["TEST0001", "TEST0002", "TEST0003", "TEST0101"]
+
+    def load(rows: list[list[object]]) -> None:
+        assert client.post(
+            f"{root}/college-data/import",
+            headers=world.admin,
+            files=upload("来源.xlsx", xlsx([header, *rows])),
+        ).is_success
+
+    load([[name, 3, 80, 71, 0] for name in students])
+    assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).is_success
+    load([["TEST0002", 4, 80, 71, 0], ["TEST0101", 3, 80, 71, 1.5], ["UNKNOWN", 3, 80, 71, 0]])
+    assert client.patch(
+        f"{root}/status", headers=world.admin, json={"status": "reviewing"}
+    ).is_success
+    result = client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"})
+    assert result.status_code == 409
+    rows = {r["student_username"]: r for r in result.json()["error"]["details"]}
+    assert set(rows) == {None, "TEST0002", "TEST0101"}
+    assert "批次 #" in rows[None]["issues"][0]
+    assert "资料已变更，请重新核算" in rows["TEST0002"]["issues"]
+    assert "报送的公益劳动次数须为非负整数" in rows["TEST0101"]["issues"]
+    unmatched = rows[None]["unmatched_id"]
+    assert client.post(
+        f"{root}/college-data/unmatched/{unmatched}/resolve",
+        headers=world.admin,
+        json={"reason": "原件确认属于其他学年"},
+    ).is_success
+    load([["TEST0101", 3, 80, 71, 1]])
+    assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).is_success
+    assert client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"}).is_success
 
 
 def test_deduction_invalid_or_duplicate() -> None:
