@@ -12,7 +12,9 @@ A single-file HTML calculator for University of Jinan (UJN) students' comprehens
 
 ### 简介
 
-「综合测评成绩计算器」用于按学院规则一键算出综合测评总分：
+本单文件用于按历史 v1 规则预估综合测评总分。第二课堂每积分计 0.5 分，上限 5 分。明细模式不扣思想品德附减分。学院 023 号文件规定每满 0.5 积分计 0.25 分，并按核定事项扣分。按该文件核算请使用平台对应的学年规则。[023 号文件核算说明](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/blob/feat/document-2020-023/docs/按023号文件核算.md)
+
+总分由两部分组成。
 
 - **学业水平评价**：占总分 **75%**
 - **综合素质评价**：占总分 **25%**（原始分 ÷ 20 折算）
@@ -29,7 +31,7 @@ A single-file HTML calculator for University of Jinan (UJN) students' comprehens
 
 ### 使用方法
 
-1. [下载最新版单文件计算器](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/releases/latest/download/zongce-calculator.html)，保存为 `zongce-calculator.html`
+1. [下载单文件 v1 历史规则预估版](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/releases/latest/download/zongce-calculator.html)，保存为 `zongce-calculator.html`
 2. 用浏览器（Chrome / Edge / Firefox / Safari 等）直接打开该文件即可使用
 3. （可选）参考仓库内的 `test.xlsx` 整理你自己的成绩数据，另存为 CSV 后通过页面上的"表格导入"一键填入所有项目
 
@@ -49,7 +51,9 @@ A single-file HTML calculator for University of Jinan (UJN) students' comprehens
 
 ### Overview
 
-**Zongce Calculator** computes a student's comprehensive assessment ("综合测评") score at University of Jinan (UJN) according to the college's rules:
+**Zongce Calculator** estimates a student's comprehensive assessment score using the historical v1 rules. It awards 0.5 points per second-classroom credit up to 5 points and omits conduct deductions in detailed-entry mode. College Notice 023 counts completed half-credit increments and applies confirmed conduct deductions. Use the platform's corresponding academic-year rules for that assessment.
+
+The estimate combines two components.
 
 - **Academic Performance Evaluation**: **75%** of the total score
 - **Comprehensive Quality Evaluation**: **25%** of the total score (raw score ÷ 20)
