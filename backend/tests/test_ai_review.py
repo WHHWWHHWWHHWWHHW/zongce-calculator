@@ -334,3 +334,42 @@ def test_mixed_pdf_preserves_page_order_and_reports_scan_failures(
     monkeypatch.setattr(ai_review, "_ocr", lambda *_args: "")
     with pytest.raises(AppError, match="第 2 页扫描件未识别到文字"):
         ai_review.read_award_text("unreadable.pdf", b"", settings.ai_provider)
+
+
+def test_pdf_project_captions_stay_with_their_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend_helpers import CATALOG
+    from zongce_ai import StudentRef
+    from zongce_backend.catalog import AbilityCatalog
+
+    def text_line(top: int, *cells: tuple[int, str]) -> dict[str, object]:
+        return {
+            "top": top,
+            "bottom": top + 10,
+            "text": " ".join(s for _, s in cells),
+            "chars": [
+                {"text": c, "x0": left + i * 5} for left, s in cells for i, c in enumerate(s)
+            ],
+        }
+
+    header = MagicMock(page_number=1)
+    header.extract_text.return_value = "活动名称：合成名单\n二等奖：1.5 分"
+    page = MagicMock(page_number=2)
+    layout = [
+        text_line(10, (10, "计科2501 张三"), (110, "计科2501 李四"), (210, "计科2501 李四")),
+        text_line(26, (110, "（摄影作品）"), (210, "（主题书信）")),
+        text_line(42, (10, "计科2501 张三")),
+        text_line(58, (50, "（偏离列）")),
+        text_line(75, (10, "计科2501 李四")),
+    ]
+    page.extract_text.return_value = "\n".join(str(line["text"]) for line in layout)
+    page.extract_text_lines.return_value = layout
+    book = MagicMock()
+    book.__enter__.return_value.pages = [header, page]
+    monkeypatch.setattr("pdfplumber.open", lambda _: book)
+    notes: dict[tuple[int, int], str] = {}
+    text, ocr = ai_review.read_award_text("测试.pdf", b"", AiProvider.NONE, notes=notes)
+    assert notes == {(3, 1): "第 2 页同列括注：摄影作品", (3, 2): "第 2 页同列括注：主题书信"}
+    students = [StudentRef(student_id="TEST0002", name="李四", class_name="计科2501")]
+    item = AbilityCatalog.model_validate(CATALOG).item("campus_culture_award")
+    records = ai_review.activity_records_for_text(text, item, students, "", ocr=ocr, notes=notes)
+    assert [r.project_note for r in records] == ["", notes[3, 1], notes[3, 2], "", ""]

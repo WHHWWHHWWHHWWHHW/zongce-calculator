@@ -7,6 +7,7 @@
 - info（仅提示）：名单上有但学生没有申报，或名单重复。
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
 from enum import StrEnum
@@ -82,6 +83,7 @@ def match(
     students: Sequence[StudentRef],
     *,
     threshold: Decimal = DEFAULT_THRESHOLD,
+    verify_projects: bool = False,
 ) -> MatchReport:
     """declarations 只应包含同一学年、同一申报项目、状态为“已提交”的申报。"""
     accounts = {s.student_id: s for s in students}
@@ -92,6 +94,7 @@ def match(
     seen: set[tuple[str, str | None, str]] = set()
     suggestions: list[Suggestion] = []
 
+    appearances = Counter((r.student_id, r.group) for r in records if r.by_name and verify_projects)
     for record in records:
 
         def suggest(
@@ -110,11 +113,12 @@ def match(
                 declaration_id=None if declaration is None else declaration.id,
                 form_option=record.option_code,
                 declared_option=None if declaration is None else declaration.option_code,
-                reasons=reasons,
+                reasons=(*reasons, record.project_note) if record.project_note else reasons,
             )
 
         key = (record.student_id, record.option_code, record.group)
-        if key in seen:
+        repeated = record.by_name and appearances[record.student_id, record.group] > 1
+        if key in seen and not repeated:
             suggestions.append(suggest(MatchStatus.DUPLICATE, Route.INFO, ("名单中重复出现",)))
             continue
         seen.add(key)
@@ -122,6 +126,16 @@ def match(
         if account is None:
             reasons = record.issues if record.by_name else ("学号不存在或不是学生", *record.issues)
             suggestions.append(suggest(MatchStatus.UNKNOWN_STUDENT, Route.MANUAL, reasons))
+            continue
+        if repeated:
+            reasons = (
+                *record.issues,
+                record.option_text,
+                "同一学生在此活动出现多次，请按原件核实具体项目与申报",
+            )
+            suggestions.append(
+                suggest(MatchStatus.UNCERTAIN, Route.MANUAL, tuple(filter(None, reasons)))
+            )
             continue
         candidates = [d for d in pending.get(record.student_id, []) if d.id not in used]
         if not candidates:

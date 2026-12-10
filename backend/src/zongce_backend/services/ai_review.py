@@ -24,7 +24,7 @@ from zongce_ai import (
 )
 from zongce_ai.activity_lists import parse_activity_list
 from zongce_ai.activity_records import class_key, records_from_entries
-from zongce_ai.names import majors_from, normalize_class
+from zongce_ai.names import DEFAULT_MAJORS, majors_from, normalize_class
 from zongce_ai.providers import AiProvider, image_recognition_available
 
 from ..catalog import CatalogItem, identity_scope
@@ -41,6 +41,7 @@ from ..schemas.ai import (
 )
 from ..schemas.declarations import ReviewRequest
 from ..tabular import read_table
+from . import award_layout
 from . import declarations as declaration_service
 from .events import DOCUMENT
 from .rules import catalog_of
@@ -88,7 +89,14 @@ def _ocr(data: bytes, filename: str, provider: AiProvider) -> str:
         raise AppError(str(exc)) from exc
 
 
-def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[str, bool]:
+def read_award_text(
+    filename: str,
+    data: bytes,
+    provider: AiProvider,
+    *,
+    notes: dict[tuple[int, int], str] | None = None,
+    majors: tuple[str, ...] = DEFAULT_MAJORS,
+) -> tuple[str, bool]:
     """返回按原页序拼接的名单文字，以及是否使用了 OCR。"""
     if filename.lower().endswith(_IMAGE_SUFFIXES):
         return _ocr(data, filename, provider), True
@@ -105,6 +113,7 @@ def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[s
 
     pages = []
     scanned = 0
+    line_offset = 0
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             for number, page in enumerate(pdf.pages, start=1):
@@ -124,7 +133,13 @@ def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[s
                         text = _ocr(png.getvalue(), "page.png", provider)
                     if not text.strip():
                         raise AppError(f"第 {number} 页扫描件未识别到文字，请检查原页后重试")
+                elif text.strip() and notes is not None:
+                    for (row, col), caption in award_layout.project_notes(
+                        page, text, majors
+                    ).items():
+                        notes[line_offset + row, col] = caption
                 pages.append(text)
+                line_offset += text.count("\n") + 1
     except AppError:
         raise
     except Exception as exc:  # pdfplumber 对损坏文件抛出多种异常
@@ -136,17 +151,31 @@ def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[s
 
 
 def activity_records_for_text(
-    text: str, item: CatalogItem, students: list[StudentRef], context: str, *, ocr: bool
+    text: str,
+    item: CatalogItem,
+    students: list[StudentRef],
+    context: str,
+    *,
+    ocr: bool,
+    notes: dict[tuple[int, int], str] | None = None,
 ) -> list[ExtractedRecord]:
     majors = majors_from(s.class_name for s in students if s.class_name)
     entries = parse_activity_list(text, majors, ocr=ocr).entries
     scored = [(o.code, o.name, o.score) for o in item.options]
-    return records_from_entries(
+    records = records_from_entries(
         entries,
         (item.code, scored, item.unit_score),
         students,
         default_level=context.strip() or "院级",
     )
+    if notes:
+        columns: Counter[int] = Counter()
+        for i, record in enumerate(records):
+            caption = notes.get((record.row, columns[record.row]))
+            if caption:
+                records[i] = record.model_copy(update={"project_note": caption})
+            columns[record.row] += 1
+    return records
 
 
 def award_match(
@@ -176,11 +205,18 @@ def award_match(
     if lower.endswith(_TEXT_SUFFIXES + _IMAGE_SUFFIXES):
         if not item.options and item.unit_score is None:
             raise AppError(f"“{item.name}”需要人工给分，无法按名单比对")
-        text, used_ocr = read_award_text(filename, data, settings.ai_provider)
         everyone = _active_students(db)
         refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_name)
                 for s in everyone]  # fmt: skip
-        records = activity_records_for_text(text, item, refs, context, ocr=used_ocr)
+        notes: dict[tuple[int, int], str] = {}
+        text, used_ocr = read_award_text(
+            filename,
+            data,
+            settings.ai_provider,
+            notes=notes,
+            majors=majors_from(s.class_name for s in refs if s.class_name),
+        )
+        records = activity_records_for_text(text, item, refs, context, ocr=used_ocr, notes=notes)
         if not records:
             raise AppError("没有识别出名单：应包含“活动名称”、等级与分值，以及“班级 姓名”")
         resolvable = everyone
@@ -217,6 +253,10 @@ def award_match(
         ],
         [StudentRef(student_id=s.username, name=s.name) for s in resolvable],
         threshold=settings.ai_fast_track_threshold,
+        verify_projects=(
+            year.rule_version.rule_id == DOCUMENT
+            and identity_scope(catalog_code) == "campus_activity"
+        ),
     )
 
     hidden: set[str] = set()
