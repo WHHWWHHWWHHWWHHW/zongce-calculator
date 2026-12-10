@@ -181,6 +181,8 @@ def identity_scope(code: str) -> str | None:
         return "sport"
     if code in ("dorm_honor", "dorm_contest_award"):
         return "dorm"
+    if code in ("campus_culture_award", "campus_participation"):
+        return "campus_activity"
     if code == "literary":
         return "article"
     return None

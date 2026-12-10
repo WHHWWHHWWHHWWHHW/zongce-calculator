@@ -30,6 +30,7 @@ from . import events
 
 LABELS = {
     ScoreField.GPA: "学年 GPA",
+    ScoreField.ELECTIVE_AVERAGE: "通选课学分加权平均分",
     ScoreField.QUALITY_DIRECT: "综合素质净分",
     ScoreField.POLITICAL: "政治素养",
     ScoreField.MORALITY: "品德修养",
@@ -42,7 +43,9 @@ LABELS = {
     ScoreField.MORAL_DEDUCTION: "思想品德附减分",
 }
 _DETAIL = tuple(
-    f for f in LABELS if f not in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION)
+    f
+    for f in LABELS
+    if f not in (ScoreField.ELECTIVE_AVERAGE, ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION)
 )
 
 

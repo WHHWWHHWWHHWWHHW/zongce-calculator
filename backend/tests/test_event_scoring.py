@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 from threading import Barrier
+from typing import Any
 
 import openpyxl
 import pytest
@@ -389,3 +390,130 @@ def test_deduction_invalid_or_duplicate() -> None:
             deduction_lines(
                 [DeductionEntry(incident=i, kind=k, points=p, source="合成") for i, k, p in entries]
             )
+
+
+def test_elective_annual_review(client: TestClient, world: World, document_year: str) -> None:
+    root = document_year
+
+    def course(rows: list[list[object]]) -> dict[str, Any]:
+        result = client.post(
+            root + "/college-data/import",
+            headers=world.admin,
+            files=upload(
+                "学年通选课成绩.xlsx",
+                xlsx(
+                    [
+                        [
+                            "学号",
+                            "算术平均分",
+                            "学分加权平均分",
+                            "学分加权平均分排名",
+                            "平均学分绩点",
+                        ],
+                        *rows,
+                    ]
+                ),
+            ),
+        )
+        assert result.is_success, result.text
+        body: dict[str, Any] = result.json()
+        return body
+
+    def submit(tier: str) -> str:
+        item = client.post(
+            f"{API}/declarations",
+            headers=world.s3,
+            json={
+                "year_id": world.year_id,
+                "catalog_code": "elective_course",
+                "option_code": tier,
+                "title": "学年通选课",
+            },
+        ).json()
+        path = f"{API}/declarations/{item['id']}"
+        assert client.post(path + "/submit", headers=world.s3).is_success
+        return path + "/review"
+
+    first = submit("above_90")
+
+    def review(path: str, **extra: object) -> int:
+        body = {"action": "approve", "reason": "按教务学年加权平均分核对", **extra}
+        return client.post(path, headers=world.admin, json=body).status_code
+
+    assert review(first) == 400
+    result = course([["TEST0101", 91, 89.9999, 1, 3]])
+    assert result["mapped_columns"] == {"学分加权平均分": "elective_average"}
+    assert review(first) == 400
+    assert review(first, action="adjust", facts={"option_code": "above_80"}) == 200
+    assert review(first) == 200
+    assert review(submit("above_80")) == 400
+    course([["TEST0101", 91, 58, 1, 3]])
+    assert client.post(
+        root + "/scores/compute", headers=world.admin, json={"class_name": "测试B班"}
+    ).is_success
+    snapshot = client.get(root + "/scores", headers=world.s3).json()[0]
+    assert snapshot["ability_approved_total"] == "2.0000"
+    assert snapshot["ability_total"] == "0.0000"
+    assert "不足 60" in str(snapshot["issues"])
+    for bad in ("未修", "暂定90", -1, 101):
+        assert course([["TEST0101", 90, bad, 1, 4]])["errors"]
+        assert review(first) == 400
+    assert course([["TEST0101", 90, 80, 1, 3], ["TEST0101", 90, 90, 1, 3]])["errors"]
+    assert review(first) == 400
+    for average, tier in (
+        (59.9999, None),
+        (60, "above_60"),
+        (70, "above_70"),
+        (80, "above_80"),
+        (90, "above_90"),
+        (100, "above_90"),
+    ):
+        course([["TEST0101", 99, average, 1, 3]])
+        assert review(first, action="adjust", facts={"option_code": tier or "above_60"}) == (
+            400 if tier is None else 200
+        )
+
+
+def test_campus_activity_repeats(
+    client: TestClient, world: World, document_year: str, db: Session
+) -> None:
+    def item(code: str, **facts: object) -> str:
+        path = f"{API}/declarations"
+        body = {"year_id": world.year_id, "title": "测试活动", "catalog_code": code, **facts}
+        created = client.post(path, json=body, headers=world.s3)
+        assert created.is_success
+        path += f"/{created.json()['id']}"
+        assert client.post(path + "/submit", headers=world.s3).is_success
+        return path
+
+    def approve(path: str, event: str | None) -> int:
+        return client.post(
+            path + "/review",
+            headers=world.admin,
+            json={"action": "approve", "reason": "按活动名单核对", "event_key": event},
+        ).status_code
+
+    def compute() -> dict[str, Any]:
+        assert client.post(
+            document_year + "/scores/compute", headers=world.admin, json={"class_name": "测试B班"}
+        ).is_success
+        row: dict[str, Any] = client.get(document_year + "/scores", headers=world.s3).json()[0]
+        return row
+
+    first = item("campus_culture_award", option_code="college_1")
+    assert approve(first, None) == 400
+    assert approve(first, "项目甲") == 200
+    assert approve(item("campus_culture_award", option_code="college_1"), "项目甲") == 200
+    assert approve(item("campus_participation", quantity=1), "项目甲") == 200
+    assert approve(item("campus_participation", quantity=1), "项目乙") == 200
+    assert approve(item("campus_participation", quantity=2), "项目丙") == 400
+    row = compute()
+    assert row["ability_approved_total"] == "4.4000"
+    assert row["ability_total"] == "2.2000"
+    historic = db.get(Declaration, int(first.rsplit("/", 1)[1]))
+    assert historic is not None
+    historic.event_key = None
+    db.commit()
+    row = compute()
+    assert row["ability_total"] == "2.2000"
+    assert "缺少经审核" in str(row["issues"])

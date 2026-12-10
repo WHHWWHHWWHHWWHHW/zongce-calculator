@@ -1648,6 +1648,7 @@ export interface components {
       | 'public_service'
       | 'fitness_test'
       | 'dorm_check'
+      | 'elective_average'
       | 'moral_deduction'
     /**
      * ScoreOut

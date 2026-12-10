@@ -39,6 +39,7 @@ _LEVEL_POINTS = re.compile(
 _LEVEL_ONLY = re.compile(rf"^(?P<label>{_LEVEL_WORDS})\s*[:：]?$")
 _POINTS_ONLY = re.compile(r"^(?P<points>\d+(?:\.\d+)?)\s*分$")
 _AWARD_HEADER = re.compile(r"^[^:\d]{0,16}(?:奖|名|人员|辩手)\s*:")
+_SPACED_DECIMAL = re.compile(r"(?<=\d)\s*\.\s*(?=\d+\s*分)")
 _OCR_DECIMAL = re.compile(r"(?<=\d)\s*·\s*(?=\d+\s*分)")
 _PSEUDONYM = r"学生\d{4}"
 _NAME = rf"(?:{_PSEUDONYM}|[{CJK}]{{2,4}})"
@@ -120,7 +121,9 @@ def parse_activity_list(
     for number, line in _join_wrapped(lines, majors):
         if not line:
             continue
-        score_line = _OCR_DECIMAL.sub(".", line) if ocr else line
+        score_line = _SPACED_DECIMAL.sub(".", line)
+        if ocr:
+            score_line = _OCR_DECIMAL.sub(".", score_line)
         if m := _ACTIVITY.match(line):
             activity, level, note, points = m.group("name").strip(), "", "", None
             activity_note = ""

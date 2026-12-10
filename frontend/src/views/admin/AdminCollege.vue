@@ -16,6 +16,7 @@ const result = ref<Schemas['CollegeImportResult'] | null>(null)
 
 const fields: Record<Schemas['ScoreField'], string> = {
   gpa: '学年 GPA',
+  elective_average: '通选课学分加权平均分',
   quality_direct: '已核定综合素质净分',
   political: '政治素养',
   morality: '品德修养',
@@ -90,7 +91,8 @@ async function upload(options: UploadRequestOptions): Promise<void> {
     <p class="muted">
       表头需含“学号”（没有学号时用“班级”和“姓名”两列找学生）；其余列按关键词识别：学分绩点、第二课堂（到梦空间的“积分总和”）、公益劳动（志愿章的“总章数”）、体测、宿舍、政治素养、品德修养、纪律观念、诚信评价、综合素质评价总分。Excel
       的每个工作表分别识别。思想品德四项可填评议名单，在“思想品德附减分”列填写核定减分合计。学年 GPA
-      请使用教务学年成绩表。体测表的“总成绩”按体测分导入，文件名或工作表名应含“体测”或“体质健康”。免测、争议数值及未匹配名册的行在“核算”页列为待办。已核实的零分请填写
+      请使用教务学年成绩表。023
+      号学年导入通选课表时，文件名或工作表名应含“通选课”或“通识选修”，系统只读取“学分加权平均分”。体测表的“总成绩”按体测分导入，文件名或工作表名应含“体测”或“体质健康”。免测、争议数值及未匹配名册的行在“核算”页列为待办。已核实的零分请填写
       0。
     </p>
     <div class="toolbar">
@@ -134,7 +136,10 @@ async function upload(options: UploadRequestOptions): Promise<void> {
             v-for="(label, key) in fields"
             :key="key"
             :label="label"
-            :value="key" /></el-select
+            :value="key"
+            :disabled="
+              key === 'elective_average' && years.selected?.rule_code !== 'ujn-2020-023'
+            " /></el-select
       ></el-form-item>
       <el-form-item label="核定数值"
         ><el-input v-model.trim="correction.value" placeholder="按原始材料填写，真实零分填 0"

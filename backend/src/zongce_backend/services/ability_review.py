@@ -13,6 +13,7 @@ from ..schemas.declarations import AwardFacts
 
 SOURCE_FIELDS = {
     "public_service_extra": ScoreField.PUBLIC_SERVICE,
+    "elective_course": ScoreField.ELECTIVE_AVERAGE,
     "dorm_inspection": ScoreField.DORM_CHECK,
 }
 
@@ -53,6 +54,19 @@ def check_award(
             raise AppError("请先核实本学年公益劳动总次数并处理导入待办")
         if annual_units > max(0, int(count) - 10):
             raise AppError("公益劳动附加分累计申报次数超过本学年基础 10 次以外的已完成次数")
+    if code == "campus_participation" and facts.quantity != 1:
+        raise AppError("校园文化活动按具体项目分别申报，每项参与分只记一次")
+    if code == "elective_course":
+        average = sources.get(ScoreField.ELECTIVE_AVERAGE)
+        if average is None or not 0 <= average <= 100:
+            raise AppError("请先核实本学年的通选课学分加权平均分并处理导入待办")
+        tier = next((t for t in (90, 80, 70, 60) if average >= t), None)
+        if tier is None:
+            raise AppError("本学年通选课学分加权平均分不足 60，不能加分")
+        if facts.option_code != f"above_{tier}":
+            raise AppError(f"请按学年通选课学分加权平均分核定为 {tier} 分起的档次")
+        if annual_units > 1:
+            raise AppError("同一学生每学年通选课附加分只计一次")
     if code == "dorm_inspection":
         average = sources.get(ScoreField.DORM_CHECK)
         if average is None or average < 90:

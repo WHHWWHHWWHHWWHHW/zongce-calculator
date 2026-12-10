@@ -43,6 +43,7 @@ class ScoreField(StrEnum):
     PUBLIC_SERVICE = "public_service"
     FITNESS_TEST = "fitness_test"
     DORM_CHECK = "dorm_check"
+    ELECTIVE_AVERAGE = "elective_average"
     MORAL_DEDUCTION = "moral_deduction"
 
 

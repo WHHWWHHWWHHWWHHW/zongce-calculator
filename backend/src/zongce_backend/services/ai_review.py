@@ -27,7 +27,7 @@ from zongce_ai.activity_records import class_key, records_from_entries
 from zongce_ai.names import majors_from, normalize_class
 from zongce_ai.providers import AiProvider, image_recognition_available
 
-from ..catalog import CatalogItem
+from ..catalog import CatalogItem, identity_scope
 from ..config import Settings
 from ..errors import AppError
 from ..models import Declaration, DeclarationStatus, ReviewAction, Role, User, UserRole
@@ -42,6 +42,7 @@ from ..schemas.ai import (
 from ..schemas.declarations import ReviewRequest
 from ..tabular import read_table
 from . import declarations as declaration_service
+from .events import DOCUMENT
 from .rules import catalog_of
 from .years import get_year
 
@@ -228,6 +229,7 @@ def award_match(
             code = normalize_class(s.student_id.split(" ")[0]) if " " in s.student_id else None
             if code is not None and class_key(code) != own:
                 hidden.add(s.student_id)
+    scope = identity_scope(catalog_code) if year.rule_version.rule_id == DOCUMENT else None
     option_names = dict(options)
     rows: list[MatchSuggestionOut] = []
     for s in report.suggestions:
@@ -235,13 +237,28 @@ def award_match(
             continue
         account = by_username.get(s.student_id)
         declaration = by_id.get(s.declaration_id) if s.declaration_id is not None else None
+        reasons = list(s.reasons)
+        if used_ocr:
+            reasons.append("名单经过 OCR，请与原件核对")
+        needs_identity = (
+            scope
+            and declaration
+            and (not declaration.event_key or (scope == "competition" and not declaration.work_key))
+        )
+        if needs_identity:
+            reasons.append("请在审核工作台核对并填写事项编号，竞赛还需作品编号")
+        route = (
+            Route.MANUAL
+            if (used_ocr or needs_identity) and s.route is Route.FAST_TRACK
+            else s.route
+        )
         rows.append(
             MatchSuggestionOut(
                 row=s.row,
                 student_username=s.student_id,
                 student_name=None if account is None else account.name,
                 status=s.status,
-                route=Route.MANUAL if used_ocr and s.route is Route.FAST_TRACK else s.route,
+                route=route,
                 confidence=format(s.confidence, "f"),
                 declaration_id=s.declaration_id,
                 declaration_title=None if declaration is None else declaration.title,
@@ -249,7 +266,7 @@ def award_match(
                 form_option_name=option_names.get(s.form_option or ""),
                 declared_option=s.declared_option,
                 declared_option_name=option_names.get(s.declared_option or ""),
-                reasons=[*s.reasons, "名单经过 OCR，请与原件核对"] if used_ocr else list(s.reasons),
+                reasons=reasons,
             )
         )
     counts = Counter(r.route.value for r in rows)

@@ -27,6 +27,7 @@ from ..models import (
 )
 from ..schemas.scores import CollegeImportResult, CollegeRecordUpdate
 from ..tabular import read_sheets
+from .events import DOCUMENT
 from .readiness import LABELS
 from .years import get_year, require_not_closed
 
@@ -202,7 +203,7 @@ class _Sheet:
     ignored: list[str] = dc_field(default_factory=list)
 
 
-def _sheet_columns(header: list[str], source: str = "") -> _Sheet:
+def _sheet_columns(header: list[str], source: str = "", *, document: bool = False) -> _Sheet:
     def find(word: str) -> int | None:
         return next((i for i, h in enumerate(header) if word in h), None)
 
@@ -212,7 +213,23 @@ def _sheet_columns(header: list[str], source: str = "") -> _Sheet:
     labels = [normalize_label(label) for label in header]
     gpa_cols = [i for i, label in enumerate(labels) if match_field(label) is ScoreField.GPA]
     course_words = ("通选课", "通识选修")
-    if gpa_cols and any(word in source for word in course_words):
+    course_table = any(word in source for word in course_words)
+    if document and course_table:
+        weighted = [
+            i
+            for i, label in enumerate(labels)
+            if label in {"学分加权平均分", "通选课学分加权平均分"}
+        ]
+        if len(weighted) != 1:
+            raise AppError("通选课表须含唯一的学分加权平均分列，请另行导入学年平均学分绩点")
+        sheet.columns[weighted[0]] = ScoreField.ELECTIVE_AVERAGE
+        sheet.ignored = [
+            label
+            for i, label in enumerate(header)
+            if label and i not in (weighted[0], sheet.student, sheet.class_col, sheet.name_col)
+        ]
+        return sheet
+    if gpa_cols and course_table:
         raise AppError("通选课成绩仅用于申报通选课能力分，请另行导入学年平均学分绩点")
     ignored_gpa = {i for i in gpa_cols if any(word in labels[i] for word in course_words)}
     gpa_cols = [i for i in gpa_cols if i not in ignored_gpa]
@@ -227,6 +244,8 @@ def _sheet_columns(header: list[str], source: str = "") -> _Sheet:
         if col in identity or not label:
             continue
         score_field = None if col in ignored_gpa else match_field(label)
+        if document and labels[col] == "通选课学分加权平均分":
+            score_field = ScoreField.ELECTIVE_AVERAGE
         if fitness_table and labels[col] == "总成绩":
             score_field = ScoreField.FITNESS_TEST
         if score_field is None or score_field in sheet.columns.values():
@@ -288,7 +307,17 @@ def import_table(
     plans: list[tuple[str, list[list[str]], _Sheet]] = []
     for index, (name, rows) in enumerate(tables):
         try:
-            plans.append((name, rows, _sheet_columns(rows[0], f"{filename} {name}")))
+            plans.append(
+                (
+                    name,
+                    rows,
+                    _sheet_columns(
+                        rows[0],
+                        f"{filename} {name}",
+                        document=year.rule_version.rule_id == DOCUMENT,
+                    ),
+                )
+            )
         except AppError as exc:
             if index == 0:
                 raise
@@ -374,6 +403,10 @@ def import_table(
                     or (len(numbers) > 1 and score_field not in MORAL_SCORE_FIELDS)
                 ):
                     issue = ("review", f"{LABELS[score_field]}待复核")
+                elif score_field is ScoreField.ELECTIVE_AVERAGE and (
+                    not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text) or not 0 <= Decimal(text) <= 100
+                ):
+                    issue = ("review", "通选课学分加权平均分须为 0 至 100 的数值")
                 elif score_field is ScoreField.MORAL_DEDUCTION and not re.fullmatch(
                     r"[0-9]+(?:\.[0-9]+)?", text
                 ):
@@ -457,6 +490,10 @@ def update_record(
     value = None if change.value is None else Decimal(change.value)
     if field is ScoreField.MORAL_DEDUCTION and value is not None and value < 0:
         raise AppError("附减分合计须为非负数值")
+    if field is ScoreField.ELECTIVE_AVERAGE and (
+        year.rule_version.rule_id != DOCUMENT or value is None or not 0 <= value <= 100
+    ):
+        raise AppError("请在 023 号规则学年录入 0 至 100 的通选课学分加权平均分")
     _upsert(db, actor, year, student, field, value, change.ratings, change.reason, None)
     db.commit()
     record = db.scalar(

@@ -186,7 +186,12 @@ def _student_input(
         ability=ability,
     )
     inputs = {f.value: input_text(r) for f, r in records.items()}
-    flags = [i.field for i in open_issues if quality_direct is None or i.field == ScoreField.GPA]
+    flags = [
+        i.field
+        for i in open_issues
+        if i.field != ScoreField.ELECTIVE_AVERAGE
+        and (quality_direct is None or i.field == ScoreField.GPA)
+    ]
     return (
         score_input,
         {

@@ -75,13 +75,13 @@ def year_catalog(year_id: int, _: CurrentUser, db: DbSession) -> AbilityCatalog:
     catalog = rule_service.catalog_of(year.rule_version)
     if year.rule_version.rule_id != DOCUMENT:
         return catalog
-    # 历史学年共用原目录。只在 023 学年的申报界面说明已经核定的起算线。
+    notes = {
+        "public_service_extra": "只填写本学年基础 10 次以外的公益劳动次数，累计最高计入 5 分。",
+        "elective_course": "请按教务学年通选课学分加权平均分选择档次，每学年申报一次。",
+        "campus_participation": "未获奖活动按项目分别申报，每项 0.2 分，学年累计最多计入 1 分。",
+    }
     items = [
-        item.model_copy(
-            update={"notes": "只填写本学年基础 10 次以外的公益劳动次数，累计最高计入 5 分。"}
-        )
-        if item.code == "public_service_extra"
-        else item
+        item.model_copy(update={"notes": notes[item.code]}) if item.code in notes else item
         for item in catalog.items
     ]
     return catalog.model_copy(update={"items": items})

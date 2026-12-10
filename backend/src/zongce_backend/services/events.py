@@ -197,7 +197,9 @@ def score_rows(
         scope = identity_scope(d.catalog_code)
         if scope:
             if not d.event_key or (scope == "competition" and not d.work_key):
-                problems.append(f"申报 #{d.id} 缺少经审核的事项或作品编号")
+                row["review_issue"] = "缺少经审核的事项或作品编号"
+                problems.append(f"申报 #{d.id} {row['review_issue']}")
+                continue
             if d.event_key:
                 row["event_key"] = d.event_key
                 groups[scope, normalized(d.event_key)].append(d)

@@ -57,6 +57,14 @@ def test_migrate_existing_scores_and_protect_deductions(tmp_path: Path) -> None:
         command.upgrade(config, "head")
     with Session(engine) as db:
         assert db.scalar(select(CollegeRecord.value)) == Decimal("3.6")
+        elective = CollegeRecord(**ids, field=ScoreField.ELECTIVE_AVERAGE, value=Decimal("89.9"))
+        db.add(elective)
+        db.commit()
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            with pytest.raises(RuntimeError, match="存在通选课成绩"):
+                command.downgrade(config, "0004")
+        db.delete(elective)
         db.add(CollegeRecord(**ids, field=ScoreField.MORAL_DEDUCTION, value=Decimal("2.5")))
         db.commit()
     with Session(engine) as db:

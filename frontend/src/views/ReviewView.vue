@@ -326,7 +326,7 @@ async function confirm(): Promise<void> {
               :precision="0"
           /></el-form-item>
           <p class="muted">
-            保存时按核定事实重新计算分值。公益劳动和宿舍均分会核对本学年学院成绩。
+            保存时按核定事实重新计算分值。公益劳动、通选课与宿舍检查均分会核对本学年学院成绩。
           </p>
         </template>
         <el-form-item v-else-if="dialog.action === 'adjust'" label="改为" required>
