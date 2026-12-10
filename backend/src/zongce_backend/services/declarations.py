@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import audit
-from ..catalog import suggested_score
+from ..catalog import identity_scope, suggested_score
 from ..config import Settings
 from ..errors import AppError, ForbiddenError, NotFoundError
 from ..models import (
@@ -24,6 +24,7 @@ from ..models import (
 )
 from ..schemas.declarations import DeclarationCreate, DeclarationUpdate, ReviewRequest
 from ..storage import FileStorage
+from . import events
 from .rules import catalog_of
 from .years import get_year, require_not_closed
 
@@ -309,6 +310,25 @@ def review(db: Session, reviewer: User, declaration_id: int, req: ReviewRequest)
         high = None if item.max_score is None else Decimal(item.max_score)
         if (low is not None and after < low) or (high is not None and after > high):
             raise AppError(f"“{item.name}”的分数应在 {item.min_score}–{item.max_score} 之间")
+
+    scope = identity_scope(d.catalog_code) if year.rule_version.rule_id == events.DOCUMENT else None
+    if after is not None and scope:
+        event_key = req.event_key or d.event_key
+        work_key = (req.work_key or d.work_key) if scope == "competition" else None
+        if not event_key or (scope == "competition" and not work_key):
+            raise AppError("请据材料填写事项编号；参赛项目还需填写作品编号")
+        if (event_key, work_key) != (d.event_key, d.work_key):
+            audit.record(
+                db,
+                actor=reviewer,
+                action="declaration.identify",
+                entity_type="declaration",
+                entity_id=d.id,
+                before=(d.event_key, d.work_key),
+                after=(event_key, work_key),
+                reason=req.reason,
+            )
+            d.event_key, d.work_key = event_key, work_key
 
     before = d.approved_score
     d.approved_score, d.status = after, status

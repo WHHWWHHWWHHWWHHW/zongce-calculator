@@ -1729,6 +1729,228 @@
         }
       }
     },
+    "/api/v1/scores/deduction-kinds": {
+      "get": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "Deduction Kinds",
+        "operationId": "deduction_kinds_api_v1_scores_deduction_kinds_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "prefixItems": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    ],
+                    "type": "array",
+                    "maxItems": 2,
+                    "minItems": 2
+                  },
+                  "type": "object",
+                  "title": "Response Deduction Kinds Api V1 Scores Deduction Kinds Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/years/{year_id}/deductions/{username}": {
+      "get": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "Get Deductions",
+        "operationId": "get_deductions_api_v1_years__year_id__deductions__username__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeductionRegister"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "Save Deductions",
+        "operationId": "save_deductions_api_v1_years__year_id__deductions__username__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeductionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/years/{year_id}/school-export": {
+      "post": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "按学校附件 3 导出班级报送表",
+        "operationId": "export_school_api_v1_years__year_id__school_export_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "class_name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Class Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_export_school_api_v1_years__year_id__school_export_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.ms-excel": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/years/{year_id}/rankings": {
       "get": {
         "tags": [
@@ -2951,6 +3173,26 @@
         ],
         "title": "Body_award_match_api_v1_years__year_id__ai_award_match_post"
       },
+      "Body_export_school_api_v1_years__year_id__school_export_post": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Template"
+          },
+          "grades": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Grades"
+          }
+        },
+        "type": "object",
+        "required": [
+          "template",
+          "grades"
+        ],
+        "title": "Body_export_school_api_v1_years__year_id__school_export_post"
+      },
       "Body_import_college_data_api_v1_years__year_id__college_data_import_post": {
         "properties": {
           "file": {
@@ -3557,6 +3799,39 @@
             "type": "string",
             "title": "Student Name"
           },
+          "event_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Scope"
+          },
+          "event_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Key"
+          },
+          "work_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Key"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -3859,6 +4134,100 @@
         },
         "type": "object",
         "title": "DeclarationUpdate"
+      },
+      "DeductionEntry": {
+        "properties": {
+          "incident": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Incident"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "incident",
+          "kind",
+          "source"
+        ],
+        "title": "DeductionEntry"
+      },
+      "DeductionRegister": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DeductionEntry"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "entries"
+        ],
+        "title": "DeductionRegister"
+      },
+      "DeductionUpdate": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DeductionEntry"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Entries"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "entries",
+          "reason"
+        ],
+        "title": "DeductionUpdate"
       },
       "EvidenceOut": {
         "properties": {
@@ -4800,6 +5169,32 @@
       },
       "ReviewRequest": {
         "properties": {
+          "event_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Key"
+          },
+          "work_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Key"
+          },
           "action": {
             "$ref": "#/components/schemas/ReviewAction"
           },
@@ -5351,6 +5746,17 @@
       },
       "YearOut": {
         "properties": {
+          "rule_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Code"
+          },
           "id": {
             "type": "integer",
             "title": "Id"

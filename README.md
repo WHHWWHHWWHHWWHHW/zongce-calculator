@@ -2,7 +2,7 @@
 
 济南大学综合测评项目的平台开发分支，包含学生申报、人工审核、规则核算、排名公示，以及学院名单辅助比对。
 
-本分支 `codex/platform-readme-rules` 基于本地 `m5/rules-v2-engine`（`83b0d1d`）整理，保留完整开发历史。本 README 专门说明平台；原单文件计算器仍可直接打开 [zongce-calculator.html](./zongce-calculator.html)，其说明保留在 [main 分支](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/tree/main)。
+本分支 `codex/platform-readme-rules` 基于本地 `m5/rules-v2-engine`（`83b0d1d`）整理，保留完整开发历史。本 README 专门说明平台；使用历史 v1 连续积分规则预估时，可直接打开 [zongce-calculator.html](./zongce-calculator.html)，其说明保留在 [main 分支](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/tree/main)。
 
 ## 当前实现与边界
 

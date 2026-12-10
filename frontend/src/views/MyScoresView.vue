@@ -19,6 +19,23 @@ const loading = ref(false)
 
 const items = computed(() => (score.value?.detail.items as ScoreItem[] | undefined) ?? [])
 
+type AwardRow = {
+  id: number
+  score: string
+  event_key?: string
+  work_key?: string
+  superseded_by?: number[]
+}
+const awards = computed(
+  () =>
+    (score.value?.detail.ability as { declarations?: AwardRow[] } | undefined)?.declarations ?? [],
+)
+const deductions = computed(
+  () =>
+    (score.value?.detail.deductions as
+      | { incident: string; label: string; source: string; counted: string; points: string }[]
+      | undefined) ?? [],
+)
 async function load(): Promise<void> {
   score.value = null
   if (years.selectedId === null) return
@@ -73,6 +90,28 @@ watch(() => years.selectedId, load, { immediate: true })
       <p class="muted">核算时间：{{ formatTime(score.computed_at) }}</p>
       <h3>计分明细</h3>
       <ScoreItems :items="items" :names="names" />
+      <template v-if="awards.length"
+        ><h3>能力分审核明细</h3>
+        <ul>
+          <li v-for="row in awards" :key="row.id">
+            申报 #{{ row.id }} · 审核 {{ row.score }} 分
+            <span v-if="row.event_key"> · {{ row.event_key }}</span
+            ><span v-if="row.work_key"> · {{ row.work_key }}</span>
+            <span v-if="row.superseded_by">
+              · 重复项目，取申报 #{{ row.superseded_by.join('、#') }}</span
+            >
+          </li>
+        </ul></template
+      >
+      <template v-if="deductions.length"
+        ><h3>附减分台账（封顶前）</h3>
+        <ul>
+          <li v-for="row in deductions" :key="row.incident + row.label">
+            {{ row.incident }} · {{ row.label }} · {{ row.source }} · 核定 {{ row.points }}，计入
+            {{ row.counted }}
+          </li>
+        </ul>
+      </template>
     </template>
   </div>
 </template>

@@ -500,6 +500,58 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/scores/deduction-kinds': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Deduction Kinds */
+    get: operations['deduction_kinds_api_v1_scores_deduction_kinds_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/deductions/{username}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Deductions */
+    get: operations['get_deductions_api_v1_years__year_id__deductions__username__get']
+    /** Save Deductions */
+    put: operations['save_deductions_api_v1_years__year_id__deductions__username__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/school-export': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** 按学校附件 3 导出班级报送表 */
+    post: operations['export_school_api_v1_years__year_id__school_export_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/years/{year_id}/rankings': {
     parameters: {
       query?: never
@@ -918,6 +970,13 @@ export interface components {
        */
       context: string
     }
+    /** Body_export_school_api_v1_years__year_id__school_export_post */
+    Body_export_school_api_v1_years__year_id__school_export_post: {
+      /** Template */
+      template: string
+      /** Grades */
+      grades: string
+    }
     /** Body_import_college_data_api_v1_years__year_id__college_data_import_post */
     Body_import_college_data_api_v1_years__year_id__college_data_import_post: {
       /** File */
@@ -1115,6 +1174,12 @@ export interface components {
       student_username: string
       /** Student Name */
       student_name: string
+      /** Event Scope */
+      event_scope?: string | null
+      /** Event Key */
+      event_key?: string | null
+      /** Work Key */
+      work_key?: string | null
       /** Class Name */
       class_name: string | null
       /** Catalog Code */
@@ -1172,6 +1237,33 @@ export interface components {
       quantity?: number | null
       /** Claimed Score */
       claimed_score?: string | null
+    }
+    /** DeductionEntry */
+    DeductionEntry: {
+      /** Incident */
+      incident: string
+      /** Kind */
+      kind: string
+      /** Source */
+      source: string
+      /** Points */
+      points?: string | null
+    }
+    /** DeductionRegister */
+    DeductionRegister: {
+      /** Revision */
+      revision: number
+      /** Entries */
+      entries: components['schemas']['DeductionEntry'][]
+    }
+    /** DeductionUpdate */
+    DeductionUpdate: {
+      /** Revision */
+      revision: number
+      /** Entries */
+      entries: components['schemas']['DeductionEntry'][]
+      /** Reason */
+      reason: string
     }
     /** EvidenceOut */
     EvidenceOut: {
@@ -1466,6 +1558,10 @@ export interface components {
     }
     /** ReviewRequest */
     ReviewRequest: {
+      /** Event Key */
+      event_key?: string | null
+      /** Work Key */
+      work_key?: string | null
       action: components['schemas']['ReviewAction']
       /** Score */
       score?: string | null
@@ -1667,6 +1763,8 @@ export interface components {
     }
     /** YearOut */
     YearOut: {
+      /** Rule Code */
+      rule_code?: string | null
       /** Id */
       id: number
       /** Name */
@@ -2737,6 +2835,131 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  deduction_kinds_api_v1_scores_deduction_kinds_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            [key: string]: [string, string | null]
+          }
+        }
+      }
+    }
+  }
+  get_deductions_api_v1_years__year_id__deductions__username__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DeductionRegister']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  save_deductions_api_v1_years__year_id__deductions__username__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeductionUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  export_school_api_v1_years__year_id__school_export_post: {
+    parameters: {
+      query: {
+        class_name: string
+      }
+      header?: never
+      path: {
+        year_id: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_export_school_api_v1_years__year_id__school_export_post']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/vnd.ms-excel': unknown
+        }
       }
       /** @description Validation Error */
       422: {

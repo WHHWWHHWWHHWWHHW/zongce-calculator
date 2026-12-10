@@ -1,0 +1,213 @@
+import io
+import json
+import os
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+import xlrd  # type: ignore[import-untyped]
+import xlwt  # type: ignore[import-untyped]
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from backend_helpers import API, CATALOG, REPO_ROOT, World, upload, xlsx
+from zongce_backend.errors import AppError
+from zongce_backend.models import AcademicYear
+from zongce_backend.schemas.events import DeductionEntry
+from zongce_backend.services.events import deduction_lines
+from zongce_backend.services.rules import create_rule_version
+from zongce_backend.services.school_export import HEADERS
+
+
+def test_sanction_replaces_larger_inspection_only_for_same_incident() -> None:
+    def entry(key: str, kind: str, points: str | None = None) -> DeductionEntry:
+        return DeductionEntry(incident=key, kind=kind, points=points, source="合成通报")
+
+    rows = deduction_lines(
+        [entry("A", "inspection", "8"), entry("A", "warning"), entry("B", "inspection", "3")]
+    )
+    assert sum(Decimal(row["counted"]) for row in rows) == Decimal("8")
+    assert rows[0]["counted"] == "0"
+
+
+@pytest.fixture
+def document_year(db: Session, world: World) -> str:
+    content = json.loads((REPO_ROOT / "rules/ujn-2020-023.json").read_text("utf8"))
+    version = create_rule_version(db, None, content, CATALOG)
+    year = db.get(AcademicYear, world.year_id)
+    assert year
+    year.rule_version_id = version.id
+    db.commit()
+    return f"{API}/years/{year.id}"
+
+
+def test_event_workflow(client: TestClient, world: World, document_year: str) -> None:
+    root = document_year
+    account = "TEST0101"
+    cls = "测试B班"
+    ledger = f"{root}/deductions/{account}"
+    entries = [
+        {"incident": "A", "kind": "inspection", "points": "8", "source": "合成三查通报"},
+        {"incident": "A", "kind": "warning", "source": "合成校级通报"},
+    ]
+    change = {"revision": 0, "reason": "核定原件", "entries": entries}
+    assert client.put(ledger, headers=world.reviewer, json=change).status_code == 403
+    assert client.put(ledger, headers=world.admin, json=change).status_code == 204
+    assert client.put(ledger, headers=world.admin, json=change).status_code == 409
+    assert client.get(ledger, headers=world.admin).json()["revision"] == 1
+    raw = [
+        [
+            "学号",
+            "学年平均学分绩点",
+            "政治素养",
+            "品德修养",
+            "纪律观念",
+            "诚信评价",
+            "第二课堂",
+            "公益劳动",
+            "体测",
+            "宿舍检查",
+            "思想品德附减分",
+        ],
+        [account, "3.6", "8", "8", "5", "4", "9.5", "12", "60", "59.99", "5"],
+    ]
+    assert (
+        client.post(
+            f"{root}/college-data/import", headers=world.admin, files=upload("合成.xlsx", xlsx(raw))
+        ).status_code
+        == 200
+    )
+
+    def award(code: str, option: str, event: str, work: str | None = None) -> int:
+        created = client.post(
+            f"{API}/declarations",
+            headers=world.s3,
+            json={
+                "year_id": world.year_id,
+                "catalog_code": code,
+                "option_code": option,
+                "title": "合成项目",
+            },
+        ).json()
+        item = f"{API}/declarations/{created['id']}"
+        assert client.post(item + "/submit", headers=world.s3).is_success
+        review = {"action": "approve", "reason": "复核合成材料"}
+        assert client.post(item + "/review", headers=world.admin, json=review).status_code == 400
+        assert client.post(
+            item + "/review", headers=world.admin, json=dict(review, event_key=event, work_key=work)
+        ).is_success
+        return int(created["id"])
+
+    low = award("honor_college", "college", "荣誉A")
+    high = award("honor_university", "excellent", "荣誉Ａ")
+    race = award("competition", "college_1", "赛事1", "作品A")
+    award("competition", "c1_national_1", "赛事2", "作品A")
+
+    def compute() -> None:
+        assert client.post(
+            f"{root}/scores/compute", headers=world.admin, json={"class_name": cls}
+        ).is_success
+
+    def ready() -> list[object]:
+        rows: list[object] = client.get(
+            f"{root}/scores/readiness", headers=world.admin, params={"class_name": cls}
+        ).json()
+        return rows
+
+    compute()
+    assert ready() == []
+    snap = client.get(f"{root}/scores", headers=world.s3).json()[0]
+    assert snap["moral_total"] == "20.0000"
+    assert snap["ability_total"] == "43.0000"
+    rows = {r["id"]: r for r in snap["detail"]["ability"]["declarations"]}
+    assert rows[low]["superseded_by"] == [high]
+    assert rows[race]["superseded_by"]
+    assert [r["counted"] for r in snap["detail"]["deductions"]] == ["0", "5"]
+    change["revision"] = 1
+    entries[1]["source"] = "合成更正文号"
+    assert client.put(ledger, headers=world.admin, json=change).is_success
+    assert ready()
+    compute()
+    assert ready() == []
+    entries.pop()
+    assert client.put(ledger, headers=world.admin, json={**change, "revision": 2}).is_success
+    compute()
+    assert "合计不一致" in str(ready())
+
+
+def _school_template() -> bytes:
+    if path := os.getenv("ZONGCE_TEST_SCHOOL_TEMPLATE"):
+        return Path(path).read_bytes()
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("导入模板")
+    for col, header in enumerate(HEADERS):
+        sheet.write(0, col, header)
+    lookup = book.add_sheet("对应字典表")
+    for row, values in enumerate(
+        [
+            ["学年", "", "体质测试总评等级", ""],
+            ["2025-2026", "12", "优秀", "1"],
+            ["", "", "良好", "2"],
+            ["", "", "及格", "3"],
+            ["", "", "不及格", "4"],
+            ["", "", "免测", "5"],
+        ]
+    ):
+        for col, v in enumerate(values):
+            lookup.write(row, col, v)
+    stream = io.BytesIO()
+    book.save(stream)
+    return stream.getvalue()
+
+
+def test_school_report(client: TestClient, world: World, document_year: str) -> None:
+    root = document_year
+    raw = [
+        ["学号", "学年平均学分绩点", "综合素质总分", "体测", "公益劳动"],
+        ["TEST0101", "3.6", "90", "89", "0"],
+    ]
+    assert client.post(
+        f"{root}/college-data/import", headers=world.admin, files=upload("合成.xlsx", xlsx(raw))
+    ).is_success
+    assert client.post(
+        f"{root}/scores/compute", headers=world.admin, json={"class_name": "测试B班"}
+    ).is_success
+    url = f"{root}/school-export"
+    files = {
+        "template": ("附件3.xls", _school_template()),
+        "grades": ("等级.csv", "学号,体质测试总评等级\nTEST0101,良好".encode()),
+    }
+    query = {"class_name": "测试B班"}
+    assert client.post(url, headers=world.reviewer, params=query, files=files).status_code == 403
+    out = client.post(url, headers=world.admin, params=query, files=files)
+    assert out.status_code == 200, out.text[:500] if not out.is_success else ""
+    assert out.headers["X-School-Range-Warnings"] == "1"
+    book = xlrd.open_workbook(file_contents=out.content)
+    sheet = book.sheet_by_name("导入模板")
+    assert tuple(sheet.row_values(0)) == HEADERS
+    assert sheet.row_values(1) == ["12", "TEST0101", "测试TEST0101", 1.125, 2.7, 3.825, "2", 89, 0]
+    assert [c.ctype for c in sheet.row(1)] == [1, 1, 1, 2, 2, 2, 1, 2, 2]
+    assert book.sheet_by_name("对应字典表").row_values(1)[2:] == ["优秀", "1"]
+    files["grades"] = (
+        "等级.csv",
+        "学号,体质测试总评等级,体质测试总评分数\nTEST0101,良好,88".encode(),
+    )
+    assert client.post(url, headers=world.admin, params=query, files=files).status_code == 409
+    files["grades"] = ("等级.csv", "学号,体质测试总评等级".encode())
+    assert client.post(url, headers=world.admin, params=query, files=files).status_code == 409
+
+
+def test_deduction_invalid_or_duplicate() -> None:
+    cases: list[list[tuple[str, str, str | None]]] = [
+        [("A", "warning", "7")],
+        [("A", "online", "4.99")],
+        [("A", "inspection", None)],
+        [("A", "absence", None), ("Ａ", "absence", None)],
+        [("A", "inspection", "3"), ("A", "college_notice", None)],
+        [("A", "warning", None), ("A", "demerit", None)],
+    ]
+    for entries in cases:
+        with pytest.raises(AppError):
+            deduction_lines(
+                [DeductionEntry(incident=i, kind=k, points=p, source="合成") for i, k, p in entries]
+            )

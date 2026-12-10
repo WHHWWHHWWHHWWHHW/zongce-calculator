@@ -3,6 +3,7 @@ import { ElMessage, type UploadRequestOptions } from 'element-plus'
 import { reactive, ref, watch } from 'vue'
 
 import { type Schemas, unwrap } from '@/api/client'
+import DeductionEditor from '@/components/DeductionEditor.vue'
 import YearSelect from '@/components/YearSelect.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useYearStore } from '@/stores/year'
@@ -156,6 +157,7 @@ async function upload(options: UploadRequestOptions): Promise<void> {
         ></el-form-item
       >
     </el-form>
+    <DeductionEditor />
   </section>
 </template>
 

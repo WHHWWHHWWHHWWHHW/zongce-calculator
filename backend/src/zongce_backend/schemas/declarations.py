@@ -4,8 +4,10 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints
 
+from ..catalog import identity_scope
 from ..models import Declaration, DeclarationStatus, EvidenceFile, ReviewAction, ReviewRecord
 from .common import ApiModel, NonNegativeDecimalStr, Reason, UtcDatetime, dec_str
+from .events import EventKey
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -53,6 +55,9 @@ class DeclarationOut(ApiModel):
     student_id: int
     student_username: str
     student_name: str
+    event_scope: str | None = None
+    event_key: str | None = None
+    work_key: str | None = None
     class_name: str | None
     catalog_code: str
     option_code: str | None
@@ -79,6 +84,9 @@ class DeclarationOut(ApiModel):
             student_id=d.student_id,
             student_username=d.student.username,
             student_name=d.student.name,
+            event_scope=identity_scope(d.catalog_code),
+            event_key=d.event_key,
+            work_key=d.work_key,
             class_name=d.student.class_name,
             catalog_code=d.catalog_code,
             option_code=d.option_code,
@@ -100,6 +108,8 @@ class DeclarationOut(ApiModel):
 
 
 class ReviewRequest(ApiModel):
+    event_key: EventKey | None = None
+    work_key: EventKey | None = None
     action: ReviewAction
     score: NonNegativeDecimalStr | None = None
     reason: Reason

@@ -34,7 +34,10 @@ from ..models import (
     UserRole,
     utcnow,
 )
+from ..models.entities import DeductionRegister
+from ..schemas.events import DeductionEntry
 from ..schemas.scores import MoralInput, PreviewRequest
+from . import events
 from .readiness import input_text
 from .rules import catalog_of, get_rule_version, ruleset_of
 from .years import get_year, require_not_closed
@@ -98,7 +101,10 @@ def _ability(db: Session, year: AcademicYear, student: User) -> tuple[Decimal, d
             .order_by(Declaration.id)
         )
     )
-    scored = [(d.catalog_code, d.approved_score or Decimal(0)) for d in declarations]
+    rows, _ = events.score_rows(year, declarations)
+    scored = [
+        (row["catalog_code"], Decimal(row["score"])) for row in rows if "superseded_by" not in row
+    ]
     if year.rule_version.ability_catalog is None:
         total = sum((s for _, s in scored), Decimal(0))
         groups: list[dict[str, str | bool]] = []
@@ -106,10 +112,7 @@ def _ability(db: Session, year: AcademicYear, student: User) -> tuple[Decimal, d
         total, groups = aggregate(catalog_of(year.rule_version), scored)
     detail = {
         "total": format(total, "f"),
-        "declarations": [
-            {"id": d.id, "catalog_code": d.catalog_code, "score": format(s, "f")}
-            for d, (_, s) in zip(declarations, scored, strict=True)
-        ],
+        "declarations": rows,
         "groups": groups,
     }
     return total, detail
@@ -148,6 +151,18 @@ def _student_input(
         record = records.get(field)
         return None if record is None else _record_value(record)
 
+    deduction = value(ScoreField.MORAL_DEDUCTION)
+    register = (
+        db.get(DeductionRegister, (year.id, student.id))
+        if year.rule_version.rule_id == events.DOCUMENT
+        else None
+    )
+    deductions = []
+    if register is not None:
+        deductions = events.deduction_lines(
+            [DeductionEntry.model_validate(e) for e in register.entries]
+        )
+        deduction = sum((Decimal(line["counted"]) for line in deductions), Decimal(0))
     quality_direct = value(ScoreField.QUALITY_DIRECT)
     score_input = ScoreInput(
         gpa=value(ScoreField.GPA),
@@ -161,7 +176,7 @@ def _student_input(
         public_service=value(ScoreField.PUBLIC_SERVICE),
         fitness_test=value(ScoreField.FITNESS_TEST),
         dorm_check=value(ScoreField.DORM_CHECK),
-        moral_deduction=value(ScoreField.MORAL_DEDUCTION),
+        moral_deduction=deduction,
         ability=ability,
     )
     inputs = {f.value: input_text(r) for f, r in records.items()}
@@ -169,7 +184,13 @@ def _student_input(
     return (
         score_input,
         ability,
-        {"inputs": inputs, "ability": ability_detail, "input_issues": flags},
+        {
+            "inputs": inputs,
+            "ability": ability_detail,
+            "input_issues": flags,
+            "deductions": deductions,
+            "deduction_revision": register.revision if register else None,
+        },
     )
 
 

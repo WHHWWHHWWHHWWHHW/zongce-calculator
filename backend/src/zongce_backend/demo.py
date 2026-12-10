@@ -129,7 +129,13 @@ def _declare(
     if plan.outcome == "submitted":
         return "submitted"
     request = ReviewRequest.model_validate(
-        {"action": plan.outcome, "score": plan.score, "reason": plan.reason}
+        {
+            "action": plan.outcome,
+            "score": plan.score,
+            "reason": plan.reason,
+            "event_key": f"演示事项-{d.id}",
+            "work_key": f"演示作品-{d.id}",
+        }
     )
     return declarations.review(db, reviewer, d.id, request).status.value
 

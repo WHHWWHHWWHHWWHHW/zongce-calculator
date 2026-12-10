@@ -84,6 +84,10 @@ class AcademicYear(TimestampMixin, Base):
 
     rule_version: Mapped[RuleVersion] = relationship(lazy="joined")
 
+    @property
+    def rule_code(self) -> str:
+        return self.rule_version.rule_id
+
 
 class Declaration(TimestampMixin, Base):
     """能力分申报条目（细则附件 2 第二条）。"""
@@ -95,6 +99,8 @@ class Declaration(TimestampMixin, Base):
     student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     catalog_code: Mapped[str] = mapped_column(String(64))
     option_code: Mapped[str | None] = mapped_column(String(64))
+    event_key: Mapped[str | None] = mapped_column(String(100))
+    work_key: Mapped[str | None] = mapped_column(String(100))
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     team_size: Mapped[int | None] = mapped_column(Integer)
@@ -160,6 +166,15 @@ class ImportBatch(TimestampMixin, Base):
     filename: Mapped[str] = mapped_column(String(255))
     row_count: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+
+class DeductionRegister(Base):
+    __tablename__ = "deduction_registers"
+
+    year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    entries: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
 
 
 class ScoreInputIssue(Base):

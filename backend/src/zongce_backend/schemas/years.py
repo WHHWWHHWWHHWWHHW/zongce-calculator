@@ -33,6 +33,7 @@ class YearStatusUpdate(ApiModel):
 
 
 class YearOut(ApiModel):
+    rule_code: str | None = None
     id: int
     name: str
     rule_version_id: int

@@ -7,6 +7,7 @@ from fastapi import APIRouter, Response, UploadFile
 from ..db import begin_score_snapshot
 from ..deps import AdminUser, AppSettings, CurrentUser, DbSession, ReviewerUser
 from ..models import Role, ScoreField
+from ..schemas.events import DeductionEntry, DeductionRegister, DeductionUpdate
 from ..schemas.scores import (
     CollegeImportResult,
     CollegeRecordOut,
@@ -20,7 +21,7 @@ from ..schemas.scores import (
     ScoreOut,
     StoredScoreOut,
 )
-from ..services import college, ranking, readiness, scoring
+from ..services import college, events, ranking, readiness, school_export, scoring
 from ..services.years import get_year
 from .users import read_upload
 
@@ -149,6 +150,65 @@ def resolve_unmatched(
     year_id: int, issue_id: int, body: ResolveImportIssue, admin: AdminUser, db: DbSession
 ) -> None:
     college.resolve_unmatched(db, admin, year_id, issue_id, body.reason)
+
+
+@router.get("/scores/deduction-kinds")
+def deduction_kinds(_: AdminUser) -> dict[str, tuple[str, str | None]]:
+    return events.DEDUCTIONS
+
+
+@router.get("/years/{year_id}/deductions/{username}")
+def get_deductions(year_id: int, username: str, _: AdminUser, db: DbSession) -> DeductionRegister:
+    _, register = events.student_register(db, year_id, username)
+    return DeductionRegister(
+        revision=register.revision if register else 0,
+        entries=[DeductionEntry.model_validate(e) for e in register.entries] if register else [],
+    )
+
+
+@router.put("/years/{year_id}/deductions/{username}", status_code=204)
+def save_deductions(
+    year_id: int, username: str, body: DeductionUpdate, admin: AdminUser, db: DbSession
+) -> None:
+    events.save_register(db, admin, year_id, username, body)
+
+
+@router.post(
+    "/years/{year_id}/school-export",
+    summary="按学校附件 3 导出班级报送表",
+    response_class=Response,
+    responses={200: {"content": {"application/vnd.ms-excel": {}}}},
+)
+def export_school(
+    year_id: int,
+    class_name: str,
+    template: UploadFile,
+    grades: UploadFile,
+    admin: AdminUser,
+    db: DbSession,
+    settings: AppSettings,
+) -> Response:
+    begin_score_snapshot(db)
+    year = get_year(db, year_id)
+    data, warnings = school_export.export(
+        db,
+        admin,
+        year,
+        class_name,
+        read_upload(template, settings.max_upload_bytes),
+        grades.filename or "",
+        read_upload(grades, settings.max_upload_bytes),
+    )
+    filename = quote(f"{year.name}-{class_name}-附件3.xls", safe="")
+    return Response(
+        data,
+        media_type="application/vnd.ms-excel",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "X-School-Range-Warnings": str(warnings),
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def _ranking(

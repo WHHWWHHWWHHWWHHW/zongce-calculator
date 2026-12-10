@@ -38,6 +38,8 @@ const dialog = reactive({
   action: 'approve' as Action,
   target: null as Declaration | null,
   score: '',
+  eventKey: '',
+  workKey: '',
   reason: '',
   busy: false,
 })
@@ -78,7 +80,15 @@ const canReview = (d: Declaration) =>
   !isSelf(d) && (d.status === 'submitted' || (d.status === 'approved' && isAdmin.value))
 
 function open(d: Declaration, action: Action): void {
-  Object.assign(dialog, { open: true, action, target: d, score: '', reason: '' })
+  Object.assign(dialog, {
+    open: true,
+    action,
+    target: d,
+    score: '',
+    reason: '',
+    eventKey: d.event_key ?? '',
+    workKey: d.work_key ?? '',
+  })
 }
 
 async function confirm(): Promise<void> {
@@ -99,6 +109,8 @@ async function confirm(): Promise<void> {
         params: { path: { declaration_id: target.id } },
         body: {
           action: dialog.action,
+          event_key: dialog.eventKey || null,
+          work_key: dialog.workKey || null,
           reason: dialog.reason,
           score: dialog.action === 'adjust' ? dialog.score.trim() : null,
         },
@@ -252,6 +264,32 @@ async function confirm(): Promise<void> {
         <el-form-item v-if="dialog.action === 'adjust'" label="改为" required>
           <el-input v-model="dialog.score" placeholder="如 3" style="max-width: 160px" />
         </el-form-item>
+        <template
+          v-if="
+            years.selected?.rule_code === 'ujn-2020-023' &&
+            dialog.target?.event_scope &&
+            dialog.action !== 'reject'
+          "
+        >
+          <el-form-item label="事项编号" required>
+            <el-input
+              v-model.trim="dialog.eventKey"
+              placeholder="同一赛事、荣誉或项目使用相同编号"
+              maxlength="100"
+            />
+          </el-form-item>
+          <el-form-item
+            v-if="dialog.target.event_scope === 'competition'"
+            label="作品编号"
+            required
+          >
+            <el-input
+              v-model.trim="dialog.workKey"
+              placeholder="同一作品跨赛事使用相同编号"
+              maxlength="100"
+            />
+          </el-form-item>
+        </template>
         <el-form-item label="理由" required>
           <el-input
             v-model="dialog.reason"

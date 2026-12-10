@@ -4,6 +4,7 @@ import { reactive, ref, watch } from 'vue'
 
 import { type Schemas, unwrap } from '@/api/client'
 import RankTable from '@/components/RankTable.vue'
+import SchoolExport from '@/components/SchoolExport.vue'
 import YearSelect from '@/components/YearSelect.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useYearStore } from '@/stores/year'
@@ -150,5 +151,6 @@ async function exportExcel(): Promise<void> {
       <h3>班级排名</h3>
       <RankTable :rows="rows" show-class />
     </template>
+    <SchoolExport :class-name="form.className" :ready="ready && !busy" />
   </section>
 </template>

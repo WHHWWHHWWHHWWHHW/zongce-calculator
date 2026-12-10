@@ -23,7 +23,10 @@ from ..models import (
     User,
     UserRole,
 )
+from ..models.entities import DeductionRegister
+from ..schemas.events import DeductionEntry
 from ..schemas.scores import ReadinessRow
+from . import events
 
 LABELS = {
     ScoreField.GPA: "学年 GPA",
@@ -111,7 +114,19 @@ def check(
             )
         ).unique()
     }
-    approved: dict[int, list[dict[str, object]]] = defaultdict(list)
+    registers = (
+        {
+            reg.student_id: reg
+            for reg in db.scalars(
+                select(DeductionRegister).where(
+                    DeductionRegister.year_id == year.id, DeductionRegister.student_id.in_(ids)
+                )
+            )
+        }
+        if year.rule_version.rule_id == events.DOCUMENT
+        else {}
+    )
+    approved: dict[int, list[Declaration]] = defaultdict(list)
     pending: set[int] = set()
     for decl in db.scalars(
         select(Declaration)
@@ -125,13 +140,7 @@ def check(
         if decl.status == DeclarationStatus.SUBMITTED:
             pending.add(decl.student_id)
             continue
-        approved[decl.student_id].append(
-            {
-                "id": decl.id,
-                "catalog_code": decl.catalog_code,
-                "score": format(decl.approved_score or Decimal(0), "f"),
-            }
-        )
+        approved[decl.student_id].append(decl)
     for student in students:
         current = records[student.id]
         flagged = problems[student.id]
@@ -148,13 +157,28 @@ def check(
                 issues.append(flagged[f])
         if not direct and student.id in pending:
             issues.append("能力分申报待审核")
+        rows, duplicates = events.score_rows(year, approved[student.id])
+        register = registers.get(student.id)
+        if not direct and year.rule_version.rule_id == events.DOCUMENT:
+            issues.extend(duplicates)
+            reported = current.get(ScoreField.MORAL_DEDUCTION)
+            if reported and reported.value is not None:
+                if not register and reported.value > 0:
+                    issues.append("已有附减分合计，请补录逐项通报依据")
+                if register:
+                    lines = events.deduction_lines(
+                        [DeductionEntry.model_validate(e) for e in register.entries]
+                    )
+                    if sum(Decimal(line["counted"]) for line in lines) != reported.value:
+                        issues.append("附减分台账与录入合计不一致，请复核")
         snap = stored.get(student.id)
         if snap is None:
             issues.append("尚未核算")
         elif not issues and (
             snap.rule_version_id != year.rule_version_id
             or snap.detail.get("inputs") != inputs
-            or snap.detail.get("ability", {}).get("declarations", []) != approved[student.id]
+            or snap.detail.get("ability", {}).get("declarations", []) != rows
+            or snap.detail.get("deduction_revision") != (register.revision if register else None)
             or snap.detail.get("input_issues")
         ):
             issues.append("资料已变更，请重新核算")
