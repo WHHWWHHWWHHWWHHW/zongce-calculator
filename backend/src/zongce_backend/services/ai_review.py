@@ -15,6 +15,7 @@ from zongce_ai import (
     AiDisabledError,
     AiUnavailableError,
     DeclarationRef,
+    ExtractedRecord,
     Route,
     StudentRef,
     extract_award_rows,
@@ -26,6 +27,7 @@ from zongce_ai.activity_records import class_key, records_from_entries
 from zongce_ai.names import majors_from, normalize_class
 from zongce_ai.providers import AiProvider, image_recognition_available
 
+from ..catalog import CatalogItem
 from ..config import Settings
 from ..errors import AppError
 from ..models import Declaration, DeclarationStatus, ReviewAction, Role, User, UserRole
@@ -78,17 +80,17 @@ def _active_students(db: Session) -> list[User]:
     )
 
 
-def _ocr(data: bytes, filename: str, settings: Settings) -> str:
+def _ocr(data: bytes, filename: str, provider: AiProvider) -> str:
     try:
-        return image_extractor(settings.ai_provider).extract(data, filename)
+        return image_extractor(provider).extract(data, filename)
     except (AiDisabledError, AiUnavailableError) as exc:
         raise AppError(str(exc)) from exc
 
 
-def _text_of(filename: str, data: bytes, settings: Settings) -> tuple[str, bool]:
+def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[str, bool]:
     """返回按原页序拼接的名单文字，以及是否使用了 OCR。"""
     if filename.lower().endswith(_IMAGE_SUFFIXES):
-        return _ocr(data, filename, settings), True
+        return _ocr(data, filename, provider), True
     if filename.lower().endswith(".txt"):
         for encoding in ("utf-8-sig", "gb18030"):
             try:
@@ -107,7 +109,7 @@ def _text_of(filename: str, data: bytes, settings: Settings) -> tuple[str, bool]
             for number, page in enumerate(pdf.pages, start=1):
                 text = page.extract_text() or ""
                 if not text.strip() and page.images:
-                    if settings.ai_provider is not AiProvider.LOCAL:
+                    if provider is not AiProvider.LOCAL:
                         raise AppError("PDF 有扫描页没有文字层，请启用本机 OCR 或上传文字名单")
                     scanned += 1
                     if scanned > 8:
@@ -118,7 +120,7 @@ def _text_of(filename: str, data: bytes, settings: Settings) -> tuple[str, bool]
                         raster = page.to_image(resolution=dpi, antialias=True).original
                     with io.BytesIO() as png:
                         raster.save(png, format="PNG")
-                        text = _ocr(png.getvalue(), "page.png", settings)
+                        text = _ocr(png.getvalue(), "page.png", provider)
                     if not text.strip():
                         raise AppError(f"第 {number} 页扫描件未识别到文字，请检查原页后重试")
                 pages.append(text)
@@ -128,8 +130,22 @@ def _text_of(filename: str, data: bytes, settings: Settings) -> tuple[str, bool]
         raise AppError("无法读取 PDF 文件") from exc
     combined = "\n".join(pages)
     if not combined.strip():
-        raise AppError(f"PDF 没有文字层或未识别到文字（AI_PROVIDER={settings.ai_provider.value}）")
+        raise AppError(f"PDF 没有文字层或未识别到文字（AI_PROVIDER={provider.value}）")
     return combined, scanned > 0
+
+
+def activity_records_for_text(
+    text: str, item: CatalogItem, students: list[StudentRef], context: str, *, ocr: bool
+) -> list[ExtractedRecord]:
+    majors = majors_from(s.class_name for s in students if s.class_name)
+    entries = parse_activity_list(text, majors, ocr=ocr).entries
+    scored = [(o.code, o.name, o.score) for o in item.options]
+    return records_from_entries(
+        entries,
+        (item.code, scored, item.unit_score),
+        students,
+        default_level=context.strip() or "院级",
+    )
 
 
 def award_match(
@@ -159,19 +175,13 @@ def award_match(
     if lower.endswith(_TEXT_SUFFIXES + _IMAGE_SUFFIXES):
         if not item.options and item.unit_score is None:
             raise AppError(f"“{item.name}”需要人工给分，无法按名单比对")
-        text, used_ocr = _text_of(filename, data, settings)
+        text, used_ocr = read_award_text(filename, data, settings.ai_provider)
         everyone = _active_students(db)
         refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_name)
                 for s in everyone]  # fmt: skip
-        majors = majors_from(s.class_name for s in everyone if s.class_name)
-        entries = parse_activity_list(text, majors).entries
-        if not entries:
+        records = activity_records_for_text(text, item, refs, context, ocr=used_ocr)
+        if not records:
             raise AppError("没有识别出名单：应包含“活动名称”、等级与分值，以及“班级 姓名”")
-        scored = [(o.code, o.name, o.score) for o in item.options]
-        records = records_from_entries(
-            entries, (item.code, scored, item.unit_score), refs,
-            default_level=context.strip() or "院级",
-        )  # fmt: skip
         resolvable = everyone
     else:
         if not item.options:

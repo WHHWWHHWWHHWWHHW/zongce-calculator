@@ -123,12 +123,10 @@ def score(path: Path) -> dict[str, Any]:
     with path.open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     result: dict[str, Any] = {"samples": len(rows)}
-    labelled = 0
     for field in FIELDS:
         marks = Counter(r.get(f"人工_{field}", "").strip() for r in rows)
         right, wrong = marks["对"], marks["错"]
         result[field] = {"correct": right, "wrong": wrong, "accuracy": _ratio(right, right + wrong)}
-        labelled = max(labelled, right + wrong)
     options = [(r["系统_选项"].strip(), r.get("人工_选项", "").strip()) for r in rows]
     judged = [(s, h) for s, h in options if h]
     right = sum(1 for s, h in judged if s == h or (h == "无" and not s))
@@ -137,11 +135,20 @@ def score(path: Path) -> dict[str, Any]:
         "wrong": len(judged) - right,
         "accuracy": _ratio(right, len(judged)),
     }
-    missed = sum(int(r.get("人工_漏掉人数", "") or 0) for r in rows)
-    result["漏识别人数"] = missed
-    entries = len(rows)
-    result["召回率（条目）"] = _ratio(entries, entries + missed)
-    result["labelled"] = max(labelled, len(judged))
+    checked_lines: dict[tuple[str, str], int] = {}
+    for r in rows:
+        count = (r.get("人工_漏掉人数") or "").strip()
+        if count:
+            key = (r["文件"], r["行号"])
+            if not count.isdecimal() or checked_lines.setdefault(key, int(count)) != int(count):
+                raise ValueError("漏掉人数须为非负整数，同一原文行的标注须一致")
+    result["已核对漏识别的原文行数"] = len(checked_lines)
+    result["漏识别人数"] = sum(checked_lines.values()) if checked_lines else None
+    # 抽样框只含系统已识别条目，无法知道整行漏识别的人数。
+    result["召回率（条目）"] = None
+    result["labelled"] = sum(
+        any((r.get(key) or "").strip() for key in HUMAN if key.startswith("人工_")) for r in rows
+    )
     return result
 
 
@@ -150,6 +157,7 @@ def _ratio(part: int, whole: int) -> str | None:
 
 
 def render(result: dict[str, Any], *, day: str) -> str:
+    missed = result["漏识别人数"]
     lines = [
         f"# 真实名单人工抽样核对（{day}）",
         "",
@@ -164,8 +172,9 @@ def render(result: dict[str, Any], *, day: str) -> str:
         lines.append(f"| {field} | {r['correct']} | {r['wrong']} | {r['accuracy'] or '—'} |")
     lines += [
         "",
-        f"漏识别人数（原文有、系统没列出）：{result['漏识别人数']}；"
-        f"按条目计的召回率：{result['召回率（条目）'] or '—'}。",
+        f"已核对漏识别的原文行数为 {result['已核对漏识别的原文行数']}，"
+        f"这些行记录的漏识别人数为 {missed if missed is not None else '—'}。",
+        "本表从系统输出中抽样。整份名单的条目召回率需按原件独立标注后计算。",
         "",
     ]
     return "\n".join(lines)

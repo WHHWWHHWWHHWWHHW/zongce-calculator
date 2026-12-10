@@ -38,6 +38,8 @@ _LEVEL_POINTS = re.compile(
 )
 _LEVEL_ONLY = re.compile(rf"^(?P<label>{_LEVEL_WORDS})\s*[:：]?$")
 _POINTS_ONLY = re.compile(r"^(?P<points>\d+(?:\.\d+)?)\s*分$")
+_AWARD_HEADER = re.compile(r"^[^:\d]{0,16}(?:奖|名|人员|辩手)\s*:")
+_OCR_DECIMAL = re.compile(r"(?<=\d)\s*·\s*(?=\d+\s*分)")
 _PSEUDONYM = r"学生\d{4}"
 _NAME = rf"(?:{_PSEUDONYM}|[{CJK}]{{2,4}})"
 _ORGANIZATION = re.compile("[会部协社团院系处室组队]$|中心$")
@@ -106,7 +108,9 @@ def _people(
     return found, bool(leftovers)
 
 
-def parse_activity_list(text: str, majors: tuple[str, ...] = DEFAULT_MAJORS) -> ActivityList:
+def parse_activity_list(
+    text: str, majors: tuple[str, ...] = DEFAULT_MAJORS, *, ocr: bool = False
+) -> ActivityList:
     lines = [unicodedata.normalize("NFKC", line).strip() for line in text.splitlines()]
     activity, level, note, activity_note = "", "", "", ""
     points: Decimal | None = None
@@ -116,6 +120,7 @@ def parse_activity_list(text: str, majors: tuple[str, ...] = DEFAULT_MAJORS) -> 
     for number, line in _join_wrapped(lines, majors):
         if not line:
             continue
+        score_line = _OCR_DECIMAL.sub(".", line) if ocr else line
         if m := _ACTIVITY.match(line):
             activity, level, note, points = m.group("name").strip(), "", "", None
             activity_note = ""
@@ -126,13 +131,17 @@ def parse_activity_list(text: str, majors: tuple[str, ...] = DEFAULT_MAJORS) -> 
             activities += 1
         elif m := _NOTE.match(line):
             activity_note = note = m.group("note").strip()
-        elif m := _LEVEL_POINTS.match(line):
+        elif m := _LEVEL_POINTS.match(score_line):
             level, points = m.group("label"), Decimal(m.group("points"))
             note = " ".join(t for t in (activity_note, m.group("extra")) if t)
         elif m := _LEVEL_ONLY.match(line):
             level, points = m.group("label"), None
-        elif m := _POINTS_ONLY.match(line):
+        elif m := _POINTS_ONLY.match(score_line):
             points = Decimal(m.group("points"))
+        elif _AWARD_HEADER.match(line):
+            # 奖项标题受损时清掉上一组的等级和分值，后续条目等待人工确认。
+            level, points, note = "", None, activity_note
+            partial.append(number)
         else:
             people, leftover = _people(line, majors, in_list=bool(level))
             if not people:

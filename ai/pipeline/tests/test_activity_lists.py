@@ -65,6 +65,21 @@ def _items() -> list[tuple[str, list[tuple[str, str, str]], str | None]]:
     return items
 
 
+def test_ocr_award_headers_do_not_carry_previous_points() -> None:
+    text = (
+        "活动名称：新生辩论赛\n一等奖：2 分\n计科2501 张三\n"
+        "二等奖 ： 1 ·5 分\n计科2501 李四\n等奖：1 ·5 分\n计科2501 王五"
+    )
+    got = parse_activity_list(text, ocr=True)
+    assert [(e.name, e.level, e.points) for e in got.entries] == [
+        ("张三", "一等奖", Decimal(2)),
+        ("李四", "二等奖", Decimal("1.5")),
+        ("王五", "", None),
+    ]
+    assert got.partial_lines == (6,)
+    assert parse_activity_list(text).entries[1].points is None
+
+
 def test_choose_item_by_points_and_level() -> None:
     entries = _entries()
     chosen = {e.level: choose_item(e, _items()) for e in entries}
