@@ -2,7 +2,8 @@
 
 真实名单没有学号（ADR 0007），所以先在账号中找人：
 - 班级和姓名都对上且唯一 → 采用；
-- 只有姓名唯一（名单没写班级，或班级写法不同）→ 采用，但降低置信度，交人工确认；
+- 名单写明班级时只在该班匹配，缺少对应账号时保留名单的班级和姓名；
+- 名单未写班级且姓名唯一时给出候选，交人工确认；
 - 重名或找不到 → 不猜，记录原因，转人工。
 """
 
@@ -32,14 +33,16 @@ def class_key(code: str | None) -> str | None:
 def resolve(entry: ActivityEntry, students: Sequence[StudentRef]) -> tuple[StudentRef | None, str]:
     """返回 (学生, 说明)；找不到或重名时学生为 None。"""
     same_name = [s for s in students if s.name.replace(" ", "") == entry.name]
-    if entry.class_code is not None:
+    if entry.class_code is not None and same_name:
         wanted = class_key(entry.class_code)
         same_class = [s for s in same_name if class_key(s.class_name) == wanted]
         if len(same_class) == 1:
             return same_class[0], ""
+        if same_class:
+            return None, "同班同名对应多个账号，请核对班级名册"
+        return None, "名单所列班级未找到该姓名，请核对班级名册"
     if len(same_name) == 1:
-        note = "名单未写班级，只按姓名找到" if entry.class_code is None else "班级与账号不一致"
-        return same_name[0], note
+        return same_name[0], "名单未写班级，只按姓名找到"
     if same_name:
         return None, f"重名（{len(same_name)} 人），无法确定是哪位学生"
     return None, "按班级和姓名找不到学生"
@@ -87,6 +90,7 @@ def records_from_entries(
                 group=entry.activity,
                 unit_item=unit_item and choice is not None,
                 by_name=True,
+                name_only=entry.class_code is None,
             )
         )
     return records

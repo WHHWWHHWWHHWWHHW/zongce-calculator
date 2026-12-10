@@ -52,7 +52,8 @@ def test_evaluate_counts() -> None:
     assert (summary["documents"], summary["activities"], summary["entries"]) == (1, 1, 8)
     assert summary["entries_with_class"] == 2
     assert summary["matched_by_class_and_name"] == 1  # 智能2501 = 人工智能2501
-    assert summary["matched_by_name_only"] == 5  # 学生0002（班级不符）以及只有姓名的条目
+    assert summary["matched_by_name_only"] == 4  # 只有姓名的条目
+    assert summary["class_mismatch"] == 1  # 另一班有同名学生
     assert summary["ambiguous_same_name"] == 1
     assert summary["not_in_roster"] == 1  # 学生0009
     assert summary["partial_lines"] == 1
@@ -73,8 +74,9 @@ def test_main_writes_report(tmp_path: Path) -> None:
     assert "学生0001" not in text  # 报告只含计数
     keys = (
         "documents", "activities", "entries", "partial_lines", "entries_with_class",
-        "matched_by_class_and_name", "matched_by_name_only", "ambiguous_same_name",
-        "not_in_roster", "entries_with_points", "mapped_to_catalog", "roster_names",
+        "matched_by_class_and_name", "matched_by_name_only", "class_mismatch",
+        "ambiguous_same_name", "not_in_roster", "entries_with_points",
+        "mapped_to_catalog", "roster_names",
     )  # fmt: skip
     empty = _load().render_report(dict.fromkeys(keys, 0) | {"options": {}}, source="x", day="d")
     assert "| 名单条目（人次） | 0 | — |" in empty

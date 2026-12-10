@@ -139,7 +139,7 @@ def match(
             continue
         candidates = [d for d in pending.get(record.student_id, []) if d.id not in used]
         if not candidates:
-            reasons = ("学生没有申报这一项目（或已审核）",)
+            reasons = (*record.issues, "学生没有申报这一项目（或已审核）")
             suggestions.append(suggest(MatchStatus.NOT_DECLARED, Route.INFO, reasons))
             continue
         same = next((d for d in candidates if d.option_code == record.option_code), None)
@@ -157,7 +157,11 @@ def match(
             status = MatchStatus.CONSISTENT
         if status is MatchStatus.CONSISTENT and record.confidence < threshold:
             notes.append(f"置信度 {record.confidence} 低于阈值 {threshold}")
-        fast = status is MatchStatus.CONSISTENT and record.confidence >= threshold
+        fast = (
+            status is MatchStatus.CONSISTENT
+            and record.confidence >= threshold
+            and not record.name_only
+        )
         used.add(declaration.id)
         route = Route.FAST_TRACK if fast else Route.MANUAL
         suggestions.append(suggest(status, route, tuple(notes), declaration))

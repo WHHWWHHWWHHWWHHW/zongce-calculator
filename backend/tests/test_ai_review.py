@@ -208,6 +208,28 @@ def test_activity_list_by_class_and_name(client: TestClient, world: World, db: S
     assert "TEST7103" in {s["student_username"] for s in admin["suggestions"]}
 
 
+def test_named_class_controls_award_assignment_and_visibility(
+    client: TestClient, world: World, db: Session
+) -> None:
+    _people(db)
+    other = make_user(db, "TEST7104", Role.STUDENT, class_name="网安2401")
+    other.name = "张三"
+    db.commit()
+    text = (
+        "活动名称：某活动\n一等奖：2分\n网安2401 张三 网安2401 李四\n二等奖：1.5分\n计科2501 张三"
+    )
+    admin = _activity_match(client, world, world.admin, "名单.txt", text.encode())
+    assert [(s["student_username"], s["status"]) for s in admin["suggestions"]] == [
+        ("TEST7104", "not_declared"),
+        ("网安2401 李四", "unknown_student"),
+        ("TEST7101", "not_declared"),
+    ]
+    assert admin["suggestions"][1]["declaration_id"] is None
+    mine = _activity_match(client, world, auth(client, "TEST7100"), "名单.txt", text.encode())
+    assert [s["student_username"] for s in mine["suggestions"]] == ["TEST7101"]
+    assert mine["out_of_scope_rows"] == 2
+
+
 def test_activity_list_pdf(
     client: TestClient, world: World, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -85,6 +85,8 @@ def evaluate(documents: list[dict[str, Any]], catalog: dict[str, Any]) -> dict[s
                 stats["entries_with_class"] += 1
             if entry.class_code is not None and _class_key(entry.class_code) in classes:
                 stats["matched_by_class_and_name"] += 1
+            elif entry.class_code is not None and classes:
+                stats["class_mismatch"] += 1
             elif len(classes) == 1:
                 stats["matched_by_name_only"] += 1
             elif len(classes) > 1:
@@ -101,8 +103,8 @@ def evaluate(documents: list[dict[str, Any]], catalog: dict[str, Any]) -> dict[s
         "roster_names": len(roster),
         **{k: stats[k] for k in (
             "documents", "activities", "entries", "partial_lines", "entries_with_class",
-            "matched_by_class_and_name", "matched_by_name_only", "ambiguous_same_name",
-            "not_in_roster", "entries_with_points", "mapped_to_catalog",
+            "matched_by_class_and_name", "matched_by_name_only", "class_mismatch",
+            "ambiguous_same_name", "not_in_roster", "entries_with_points", "mapped_to_catalog",
         )},
         "options": dict(options.most_common()),
     }  # fmt: skip
@@ -130,7 +132,9 @@ def render_report(s: dict[str, Any], *, source: str, day: str) -> str:
         f"| 带班级的条目 | {s['entries_with_class']} | {_pct(s['entries_with_class'], n)} |",
         f"| 按“班级 + 姓名”在名册中找到 | {s['matched_by_class_and_name']} "
         f"| {_pct(s['matched_by_class_and_name'], n)} |",
-        f"| 只按姓名唯一找到 | {s['matched_by_name_only']} "
+        f"| 名单写有班级，名册仅有其他班的同名记录 | {s['class_mismatch']} "
+        f"| {_pct(s['class_mismatch'], n)} |",
+        f"| 名单未写班级，按姓名找到唯一候选 | {s['matched_by_name_only']} "
         f"| {_pct(s['matched_by_name_only'], n)} |",
         f"| 重名（名册中有多人） | {s['ambiguous_same_name']} "
         f"| {_pct(s['ambiguous_same_name'], n)} |",
