@@ -4267,6 +4267,19 @@
               }
             ]
           },
+          "moral_deduction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moral Deduction"
+          },
           "second_classroom": {
             "anyOf": [
               {
@@ -4743,7 +4756,8 @@
           "second_classroom",
           "public_service",
           "fitness_test",
-          "dorm_check"
+          "dorm_check",
+          "moral_deduction"
         ],
         "title": "ScoreField",
         "description": "学院成绩表中的计分输入项（字段名与 CLAUDE.md §4 一致）。"

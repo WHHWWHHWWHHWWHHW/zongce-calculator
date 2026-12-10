@@ -6,6 +6,7 @@
 
 import os
 from configparser import ConfigParser
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -13,11 +14,15 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import CheckConstraint, inspect
+from sqlalchemy import CheckConstraint, inspect, select
+from sqlalchemy.orm import Session
 
+from backend_helpers import RULES, make_user
 from zongce_backend.cli import ALEMBIC_INI
 from zongce_backend.db import make_engine
-from zongce_backend.models import Base
+from zongce_backend.models import Base, CollegeRecord, Role, ScoreField
+from zongce_backend.services.rules import create_rule_version
+from zongce_backend.services.years import create_year
 
 
 def _urls() -> list[str]:
@@ -25,6 +30,38 @@ def _urls() -> list[str]:
     if os.environ.get("ZONGCE_TEST_MYSQL_URL"):
         urls.append(os.environ["ZONGCE_TEST_MYSQL_URL"])
     return urls
+
+
+def test_migrate_existing_scores_and_protect_deductions(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'existing.sqlite3'}")
+    config = Config(str(ALEMBIC_INI))
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0001")
+    with Session(engine) as db:
+        user = make_user(db, "TEST0010", Role.STUDENT)
+        rule = create_rule_version(db, None, RULES, None)
+        year = create_year(db, user, "2000-2001", rule.id)
+        ids = {"student_id": user.id, "updated_by": user.id, "year_id": year.id}
+        db.add(CollegeRecord(**ids, field=ScoreField.GPA, value=Decimal("3.6")))
+        db.commit()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "head")
+    with Session(engine) as db:
+        assert db.scalar(select(CollegeRecord.value)) == Decimal("3.6")
+        db.add(CollegeRecord(**ids, field=ScoreField.MORAL_DEDUCTION, value=Decimal("2.5")))
+        db.commit()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        with pytest.raises(RuntimeError, match="已有思想品德附减分记录"):
+            command.downgrade(config, "0001")
+    with Session(engine) as db:
+        assert set(db.scalars(select(CollegeRecord.field))) == {
+            ScoreField.GPA,
+            ScoreField.MORAL_DEDUCTION,
+        }
+    engine.dispose()
 
 
 def test_alembic_ini_is_readable_with_gbk() -> None:

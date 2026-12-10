@@ -71,6 +71,7 @@ def preview(db: Session, req: PreviewRequest) -> EngineResult:
         public_service=_dec(req.public_service),
         fitness_test=_dec(req.fitness_test),
         dorm_check=_dec(req.dorm_check),
+        moral_deduction=_dec(req.moral_deduction),
         ability=_dec(req.ability),
     )
     return calculate(score_input, ruleset_of(version))
@@ -151,6 +152,7 @@ def _student_input(
         public_service=value(ScoreField.PUBLIC_SERVICE),
         fitness_test=value(ScoreField.FITNESS_TEST),
         dorm_check=value(ScoreField.DORM_CHECK),
+        moral_deduction=value(ScoreField.MORAL_DEDUCTION),
         ability=ability,
     )
     inputs = {f.value: _input_text(r) for f, r in records.items()}

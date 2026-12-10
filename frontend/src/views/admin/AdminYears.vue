@@ -114,9 +114,9 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
 
     <h3>规则版本</h3>
     <p class="muted">
-      导入 v2 后可在新建学年时选用。导入命令为
+      新建学年时，可选择按济大信息院字〔2020〕023号核算。先在服务器运行
       <code
-        >uv run zongce load-rules rules/ujn-v2.json --catalog
+        >uv run zongce load-rules rules/ujn-2020-023.json --catalog
         rules/ability-catalog-xxgc-2020.json</code
       >。
     </p>

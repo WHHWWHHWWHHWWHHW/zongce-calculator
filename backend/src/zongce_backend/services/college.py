@@ -47,6 +47,7 @@ FIELD_KEYWORDS: dict[ScoreField, tuple[str, ...]] = {
     ScoreField.POLITICAL: ("政治素养", "政治"),
     ScoreField.MORALITY: ("品德修养",),
     ScoreField.DISCIPLINE: ("纪律观念", "纪律"),
+    ScoreField.MORAL_DEDUCTION: ("思想品德附减分", "思想品德减分合计"),
     ScoreField.INTEGRITY: ("诚信评价", "诚信"),
 }
 STUDENT_COLUMN = "学号"
@@ -61,6 +62,8 @@ def normalize_label(label: str) -> str:
 
 def match_field(label: str) -> ScoreField | None:
     norm = normalize_label(label)
+    if "排名" in norm or norm.endswith("绩点和"):
+        return None
     best: ScoreField | None = None
     best_len = 0
     for field, keywords in FIELD_KEYWORDS.items():
@@ -123,18 +126,33 @@ class _Sheet:
     ignored: list[str] = dc_field(default_factory=list)
 
 
-def _sheet_columns(header: list[str]) -> _Sheet:
+def _sheet_columns(header: list[str], source: str = "") -> _Sheet:
     def find(word: str) -> int | None:
         return next((i for i, h in enumerate(header) if word in h), None)
 
     sheet = _Sheet(find(STUDENT_COLUMN), find(CLASS_COLUMN), find(NAME_COLUMN))
     if sheet.student is None and (sheet.class_col is None or sheet.name_col is None):
         raise AppError("表头缺少“学号”列（没有学号时，需要“班级”和“姓名”两列）")
+    labels = [normalize_label(label) for label in header]
+    gpa_cols = [i for i, label in enumerate(labels) if match_field(label) is ScoreField.GPA]
+    course_words = ("通选课", "通识选修")
+    if gpa_cols and any(word in source for word in course_words):
+        raise AppError("通选课成绩仅用于申报通选课能力分，请另行导入学年平均学分绩点")
+    ignored_gpa = {i for i in gpa_cols if any(word in labels[i] for word in course_words)}
+    gpa_cols = [i for i in gpa_cols if i not in ignored_gpa]
+    if len(gpa_cols) > 1:
+        annual = [i for i in gpa_cols if labels[i] in {"学年平均学分绩点", "学年GPA"}]
+        if len(annual) != 1:
+            raise AppError("表内有多个绩点列，请仅保留教务提供的学年平均学分绩点")
+        ignored_gpa.update(set(gpa_cols) - set(annual))
+    fitness_table = any(word in source for word in ("体测", "体质健康"))
     identity = {sheet.student, sheet.class_col, sheet.name_col}
     for col, label in enumerate(header):
         if col in identity or not label:
             continue
-        score_field = match_field(label)
+        score_field = None if col in ignored_gpa else match_field(label)
+        if fitness_table and labels[col] == "总成绩":
+            score_field = ScoreField.FITNESS_TEST
         if score_field is None or score_field in sheet.columns.values():
             sheet.ignored.append(label)
         else:
@@ -171,6 +189,15 @@ class _Students:
         return None, f"按班级和姓名找不到学生：{class_name or '（空班级）'} {name or '（空姓名）'}"
 
 
+@dataclass
+class _ImportValue:
+    student: User
+    value: Decimal | None
+    ratings: list[str] | None
+    locations: list[tuple[int, str]]
+    conflicted: bool = False
+
+
 def import_table(
     db: Session, actor: User, year_id: int, filename: str, data: bytes
 ) -> CollegeImportResult:
@@ -184,7 +211,7 @@ def import_table(
     plans: list[tuple[str, list[list[str]], _Sheet]] = []
     for index, (name, rows) in enumerate(tables):
         try:
-            plans.append((name, rows, _sheet_columns(rows[0])))
+            plans.append((name, rows, _sheet_columns(rows[0], f"{filename} {name}")))
         except AppError as exc:
             if index == 0:
                 raise
@@ -203,6 +230,7 @@ def import_table(
     changed = unchanged = 0
     mapped: dict[str, str] = {}
     ignored: list[str] = []
+    pending: dict[tuple[int, ScoreField], _ImportValue] = {}
     for sheet_name, rows, plan in plans:
         prefix = f"[{sheet_name}] " if several else ""
         header = rows[0]
@@ -225,6 +253,10 @@ def import_table(
             for col, score_field in plan.columns.items():
                 text = cell(row, col)
                 if not text:
+                    if score_field is ScoreField.FITNESS_TEST:
+                        errors.append(
+                            {"row": number, "message": f"{prefix}“{header[col]}”为空，待核实"}
+                        )
                     continue
                 numbers = extract_numbers(text)
                 if not numbers:
@@ -232,14 +264,38 @@ def import_table(
                         {"row": number, "message": f"{prefix}“{header[col]}”无法识别数值"}
                     )
                     continue
+                if score_field is ScoreField.MORAL_DEDUCTION and not re.fullmatch(
+                    r"[0-9]+(?:\.[0-9]+)?", text
+                ):
+                    errors.append({"row": number, "message": f"{prefix}附减分合计须为非负数值"})
+                    continue
                 if score_field in MORAL_SCORE_FIELDS and len(numbers) >= 2:
                     value, ratings = None, [format(n, "f") for n in numbers]
                 else:
                     value, ratings = numbers[0], None
-                if _upsert(db, actor, year, student, score_field, value, ratings, reason, batch.id):
-                    changed += 1
+                key = (student.id, score_field)
+                label = f"{prefix}“{header[col]}”"
+                previous = pending.get(key)
+                if previous is None:
+                    pending[key] = _ImportValue(student, value, ratings, [(number, label)])
                 else:
-                    unchanged += 1
+                    previous.locations.append((number, label))
+                    if (previous.value, previous.ratings) != (value, ratings):
+                        previous.conflicted = True
+    for (_, field), entry in pending.items():
+        if entry.conflicted:
+            errors.extend(
+                {"row": row, "message": f"{label}重复且取值冲突，未写入"}
+                for row, label in entry.locations
+            )
+            continue
+        unchanged += len(entry.locations) - 1
+        if _upsert(
+            db, actor, year, entry.student, field, entry.value, entry.ratings, reason, batch.id
+        ):
+            changed += 1
+        else:
+            unchanged += 1
     total_rows = sum(len(rows) - 1 for _, rows in tables)
     batch.row_count = total_rows
     db.commit()
@@ -266,6 +322,8 @@ def update_record(
     if change.ratings is not None and field not in MORAL_SCORE_FIELDS:
         raise AppError("只有思想品德四项可以录入评议名单")
     value = None if change.value is None else Decimal(change.value)
+    if field is ScoreField.MORAL_DEDUCTION and value is not None and value < 0:
+        raise AppError("附减分合计须为非负数值")
     _upsert(db, actor, year, student, field, value, change.ratings, change.reason, None)
     db.commit()
     record = db.scalar(

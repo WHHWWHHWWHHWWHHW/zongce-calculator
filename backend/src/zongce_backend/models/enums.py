@@ -43,6 +43,7 @@ class ScoreField(StrEnum):
     PUBLIC_SERVICE = "public_service"
     FITNESS_TEST = "fitness_test"
     DORM_CHECK = "dorm_check"
+    MORAL_DEDUCTION = "moral_deduction"
 
 
 MORAL_SCORE_FIELDS = frozenset(

@@ -1313,6 +1313,8 @@ export interface components {
       morality?: components['schemas']['MoralInput'] | null
       discipline?: components['schemas']['MoralInput'] | null
       integrity?: components['schemas']['MoralInput'] | null
+      /** Moral Deduction */
+      moral_deduction?: string | null
       /** Second Classroom */
       second_classroom?: string | null
       /** Public Service */
@@ -1484,6 +1486,7 @@ export interface components {
       | 'public_service'
       | 'fitness_test'
       | 'dorm_check'
+      | 'moral_deduction'
     /**
      * ScoreOut
      * @description 计分结果。各合计值为 4 位小数的展示值；精确值见 items[].raw / score。

@@ -26,6 +26,14 @@ G3 = ["4.0", "20", "12", "59", "60", "60", "1,2,3,4,10", "12", "5", "5"]
 EMPTY_INPUTS = [""] * 10
 
 
+def test_backtest_confirmed_deduction() -> None:
+    data = "学号,品德修养,思想品德附减分,官方思想品德\nTEST1,8,2.5,5.5\nTEST2,8,-2,6"
+    rows, result = parse_table("history.csv", data.encode())
+    assert len(rows) == 1
+    assert rows[0].score_input.moral_deduction == Decimal("2.5")
+    assert result.skipped == {"附减分合计须为非负数值": 1}
+
+
 def _table() -> list[list[str]]:
     return [
         HEADER,

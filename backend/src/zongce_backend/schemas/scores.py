@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from zongce_engine import ItemResult, ScoreResult, format_score
 
 from ..models import CollegeRecord, ScoreField
-from .common import ApiModel, DecimalStr, Reason, UtcDatetime, dec_str
+from .common import ApiModel, DecimalStr, NonNegativeDecimalStr, Reason, UtcDatetime, dec_str
 
 
 class MoralInput(ApiModel):
@@ -34,6 +34,7 @@ class PreviewRequest(ApiModel):
     morality: MoralInput | None = None
     discipline: MoralInput | None = None
     integrity: MoralInput | None = None
+    moral_deduction: NonNegativeDecimalStr | None = None
     second_classroom: DecimalStr | None = None
     public_service: DecimalStr | None = None
     fitness_test: DecimalStr | None = None
