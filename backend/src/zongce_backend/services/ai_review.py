@@ -6,6 +6,7 @@
 
 import io
 from collections import Counter
+from threading import Lock
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,6 +24,7 @@ from zongce_ai import (
 from zongce_ai.activity_lists import parse_activity_list
 from zongce_ai.activity_records import class_key, records_from_entries
 from zongce_ai.names import majors_from, normalize_class
+from zongce_ai.providers import AiProvider, image_recognition_available
 
 from ..config import Settings
 from ..errors import AppError
@@ -43,13 +45,14 @@ from .years import get_year
 
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
 _TEXT_SUFFIXES = (".pdf", ".txt")
+_PDF_RENDER_LOCK = Lock()  # PDFium 不支持同一进程中多线程同时渲染。
 
 
 def status(settings: Settings) -> AiStatus:
     return AiStatus(
         provider=settings.ai_provider.value,
         table_matching=True,
-        image_recognition=False,  # OCR 与大模型尚未接入（CLAUDE.md §13 第 4 项）
+        image_recognition=image_recognition_available(settings.ai_provider),
         fast_track_threshold=format(settings.ai_fast_track_threshold, "f"),
     )
 
@@ -75,12 +78,21 @@ def _active_students(db: Session) -> list[User]:
     )
 
 
-def _text_of(filename: str, data: bytes, settings: Settings) -> str:
-    """名单文字：.txt 直接解码；.pdf 取文字层，没有文字层（扫描件）时需要 OCR。"""
+def _ocr(data: bytes, filename: str, settings: Settings) -> str:
+    try:
+        return image_extractor(settings.ai_provider).extract(data, filename)
+    except (AiDisabledError, AiUnavailableError) as exc:
+        raise AppError(str(exc)) from exc
+
+
+def _text_of(filename: str, data: bytes, settings: Settings) -> tuple[str, bool]:
+    """返回按原页序拼接的名单文字，以及是否使用了 OCR。"""
+    if filename.lower().endswith(_IMAGE_SUFFIXES):
+        return _ocr(data, filename, settings), True
     if filename.lower().endswith(".txt"):
         for encoding in ("utf-8-sig", "gb18030"):
             try:
-                return data.decode(encoding)
+                return data.decode(encoding), False
             except UnicodeDecodeError:
                 continue
         raise AppError(
@@ -88,18 +100,36 @@ def _text_of(filename: str, data: bytes, settings: Settings) -> str:
         )  # pragma: no cover - gb18030 几乎都能解码
     import pdfplumber
 
+    pages = []
+    scanned = 0
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
-            text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+            for number, page in enumerate(pdf.pages, start=1):
+                text = page.extract_text() or ""
+                if not text.strip() and page.images:
+                    if settings.ai_provider is not AiProvider.LOCAL:
+                        raise AppError("PDF 有扫描页没有文字层，请启用本机 OCR 或上传文字名单")
+                    scanned += 1
+                    if scanned > 8:
+                        raise AppError("每次最多识别 8 页扫描件，请拆分后上传")
+                    x0, y0, x1, y1 = page.mediabox
+                    dpi = min(180, 72 * 2600 / max(x1 - x0, y1 - y0, 1))
+                    with _PDF_RENDER_LOCK:
+                        raster = page.to_image(resolution=dpi, antialias=True).original
+                    with io.BytesIO() as png:
+                        raster.save(png, format="PNG")
+                        text = _ocr(png.getvalue(), "page.png", settings)
+                    if not text.strip():
+                        raise AppError(f"第 {number} 页扫描件未识别到文字，请检查原页后重试")
+                pages.append(text)
+    except AppError:
+        raise
     except Exception as exc:  # pdfplumber 对损坏文件抛出多种异常
         raise AppError("无法读取 PDF 文件") from exc
-    if not text.strip():
-        try:
-            image_extractor(settings.ai_provider).extract(data, filename)
-        except (AiDisabledError, AiUnavailableError) as exc:
-            raise AppError(f"PDF 没有文字层（可能是扫描件）。{exc}") from exc
-        raise AppError("图片识别尚未接入")  # pragma: no cover - 接入 OCR 后改为解析结果
-    return text
+    combined = "\n".join(pages)
+    if not combined.strip():
+        raise AppError(f"PDF 没有文字层或未识别到文字（AI_PROVIDER={settings.ai_provider.value}）")
+    return combined, scanned > 0
 
 
 def award_match(
@@ -115,30 +145,26 @@ def award_match(
     """上传学院名单并与待审核申报比对。
 
     - Excel / CSV：表格名单，按学号匹配（需要有“学号”列）；
-    - PDF（带文字层）/ TXT：各部门的活动获奖名单，按“班级 + 姓名”找学生，按分值定选项（ADR 0007）。
+    - PDF、TXT 或图片活动名单：按“班级 + 姓名”找学生，按分值定选项（ADR 0007）。
     """
     year = get_year(db, year_id)
     item = catalog_of(year.rule_version).item(catalog_code)
     lower = filename.lower()
-    if lower.endswith(_IMAGE_SUFFIXES):
-        try:
-            image_extractor(settings.ai_provider).extract(data, filename)
-        except (AiDisabledError, AiUnavailableError) as exc:
-            raise AppError(str(exc)) from exc
-        raise AppError("图片识别尚未接入")  # pragma: no cover - 接入 OCR 后改为解析结果
     visible = _visible_students(db, user)
     options = [(o.code, o.name) for o in item.options]
     columns: dict[str, str] = {}
     ignored: list[str] = []
     skipped: list[int] = []
-    if lower.endswith(_TEXT_SUFFIXES):
+    used_ocr = False
+    if lower.endswith(_TEXT_SUFFIXES + _IMAGE_SUFFIXES):
         if not item.options and item.unit_score is None:
             raise AppError(f"“{item.name}”需要人工给分，无法按名单比对")
+        text, used_ocr = _text_of(filename, data, settings)
         everyone = _active_students(db)
         refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_name)
                 for s in everyone]  # fmt: skip
         majors = majors_from(s.class_name for s in everyone if s.class_name)
-        entries = parse_activity_list(_text_of(filename, data, settings), majors).entries
+        entries = parse_activity_list(text, majors).entries
         if not entries:
             raise AppError("没有识别出名单：应包含“活动名称”、等级与分值，以及“班级 姓名”")
         scored = [(o.code, o.name, o.score) for o in item.options]
@@ -205,7 +231,7 @@ def award_match(
                 student_username=s.student_id,
                 student_name=None if account is None else account.name,
                 status=s.status,
-                route=s.route,
+                route=Route.MANUAL if used_ocr and s.route is Route.FAST_TRACK else s.route,
                 confidence=format(s.confidence, "f"),
                 declaration_id=s.declaration_id,
                 declaration_title=None if declaration is None else declaration.title,
@@ -213,7 +239,7 @@ def award_match(
                 form_option_name=option_names.get(s.form_option or ""),
                 declared_option=s.declared_option,
                 declared_option_name=option_names.get(s.declared_option or ""),
-                reasons=list(s.reasons),
+                reasons=[*s.reasons, "名单经过 OCR，请与原件核对"] if used_ocr else list(s.reasons),
             )
         )
     counts = Counter(r.route.value for r in rows)

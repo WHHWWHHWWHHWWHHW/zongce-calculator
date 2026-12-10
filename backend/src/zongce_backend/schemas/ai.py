@@ -12,7 +12,7 @@ from .common import ApiModel
 class AiStatus(ApiModel):
     provider: str = Field(description="none | local | remote")
     table_matching: bool = Field(description="Excel / CSV 名单比对，始终可用")
-    image_recognition: bool = Field(description="图片、扫描件识别（需要 OCR 与大模型）")
+    image_recognition: bool = Field(description="当前服务可使用本机简体中文 OCR 识别图片与扫描页")
     fast_track_threshold: str
 
 

@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     )
     ai_provider: AiProvider = Field(
         default=AiProvider.NONE,
-        description="CLAUDE.md 中的 AI_PROVIDER：none（默认，只解析表格）| local | remote",
+        description="none（默认，解析表格和文字名单）| local（Windows 简体中文 OCR）| remote",
     )
     ai_fast_track_threshold: Decimal = Field(
         default=Decimal("0.9"), ge=0, le=1, description="置信度不低于此值且与申报一致才建议快速通过"
