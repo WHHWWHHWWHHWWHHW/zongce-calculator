@@ -23,6 +23,16 @@ def import_g1(client: TestClient, world: World, *usernames: str) -> Any:
     return client.post(url, files=upload("学院成绩.xlsx", data), headers=world.admin)
 
 
+def import_confirmed_zeros(client: TestClient, world: World, *usernames: str) -> None:
+    rows = [["学号", "学分绩点", "综合素质总分"], *[[u, "0", "0"] for u in usernames]]
+    result = client.post(
+        f"{API}/years/{world.year_id}/college-data/import",
+        files=upload("核定净分.xlsx", xlsx(rows)),
+        headers=world.admin,
+    )
+    assert result.json()["errors"] == []
+
+
 def approve_ability_38(client: TestClient, world: World, headers: dict[str, str]) -> None:
     for code, option in (
         ("honor_national", "national"),
@@ -268,6 +278,7 @@ def test_document_rules_from_source_tables_to_scores(client: TestClient, world: 
         headers=world.admin,
     )
     assert edit.status_code == 400
+    load("核定.xlsx", [["学号", "思想品德附减分"], ["TEST0002", "2.5"]])
     inputs = {
         "rule_version_id": version,
         "gpa": "3",
@@ -285,6 +296,7 @@ def test_document_rules_from_source_tables_to_scores(client: TestClient, world: 
 
 
 def test_compute_end_to_end_g1(client: TestClient, world: World, db: Session) -> None:
+    import_confirmed_zeros(client, world, "TEST0001", "TEST0101")
     import_g1(client, world, "TEST0002", "TEST0003")
     approve_ability_38(client, world, world.s1)
     approve_ability_38(client, world, world.s2)
@@ -339,6 +351,7 @@ def test_ties_share_rank_and_export(client: TestClient, world: World, db: Sessio
     assert student is not None
     student.name = '=HYPERLINK("http://example.invalid")'
     db.commit()
+    import_confirmed_zeros(client, world, "TEST0001")
     import_g1(client, world, "TEST0002", "TEST0003")
     compute(client, world)
     rows = client.get(

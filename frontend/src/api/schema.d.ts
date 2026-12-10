@@ -466,6 +466,40 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/years/{year_id}/scores/readiness': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** 核算缺项与导入待办 */
+    get: operations['score_readiness_api_v1_years__year_id__scores_readiness_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/college-data/unmatched/{issue_id}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** 记录未匹配行的复核结论 */
+    post: operations['resolve_unmatched_api_v1_years__year_id__college_data_unmatched__issue_id__resolve_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/years/{year_id}/rankings': {
     parameters: {
       query?: never
@@ -1388,6 +1422,22 @@ export interface components {
       /** Ability Total */
       ability_total: string
     }
+    /** ReadinessRow */
+    ReadinessRow: {
+      /** Student Username */
+      student_username: string | null
+      /** Class Name */
+      class_name: string | null
+      /** Issues */
+      issues: string[]
+      /** Unmatched Id */
+      unmatched_id?: number | null
+    }
+    /** ResolveImportIssue */
+    ResolveImportIssue: {
+      /** Reason */
+      reason: string
+    }
     /**
      * ReviewAction
      * @enum {string}
@@ -1511,6 +1561,8 @@ export interface components {
     }
     /** StoredScoreOut */
     StoredScoreOut: {
+      /** Issues */
+      issues: string[]
       /** Student Username */
       student_username: string
       /** Student Name */
@@ -2618,6 +2670,73 @@ export interface operations {
         content: {
           'application/json': components['schemas']['StoredScoreOut'][]
         }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  score_readiness_api_v1_years__year_id__scores_readiness_get: {
+    parameters: {
+      query?: {
+        class_name?: string | null
+      }
+      header?: never
+      path: {
+        year_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReadinessRow'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  resolve_unmatched_api_v1_years__year_id__college_data_unmatched__issue_id__resolve_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        issue_id: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResolveImportIssue']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Validation Error */
       422: {

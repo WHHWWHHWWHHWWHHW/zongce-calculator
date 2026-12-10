@@ -78,11 +78,15 @@ def test_seed_demo_builds_a_complete_year(
     me = client.get(f"{API}/auth/me", headers=admin).json()
     assert me["must_change_password"] is False
     years = client.get(f"{API}/years", headers=admin).json()
-    rows = client.get(
+    blocked = client.get(
         f"{API}/years/{years[0]['id']}/rankings", params={"class_name": "测试1班"},
         headers=admin,
-    ).json()  # fmt: skip
-    assert [r["rank"] for r in rows][:1] == [1]
+    )  # fmt: skip
+    assert blocked.status_code == 409
+    snapshot = client.get(
+        f"{API}/publications", params={"year_id": years[0]["id"]}, headers=admin
+    ).json()[0]
+    assert snapshot["rows"][0]["rank"] == 1
     reviewer = auth(client, "TEST01001", DEMO_PASSWORD)
     pending = client.get(
         f"{API}/declarations", params={"status": "submitted"}, headers=reviewer

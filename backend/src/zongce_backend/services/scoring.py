@@ -18,6 +18,7 @@ from zongce_engine import ScoreResult as EngineResult
 
 from .. import audit
 from ..catalog import aggregate
+from ..db import begin_score_snapshot
 from ..errors import ForbiddenError, NotFoundError
 from ..models import (
     AcademicYear,
@@ -27,12 +28,14 @@ from ..models import (
     Role,
     RuleVersion,
     ScoreField,
+    ScoreInputIssue,
     ScoreResult,
     User,
     UserRole,
     utcnow,
 )
 from ..schemas.scores import MoralInput, PreviewRequest
+from .readiness import input_text
 from .rules import catalog_of, get_rule_version, ruleset_of
 from .years import get_year, require_not_closed
 
@@ -75,12 +78,6 @@ def preview(db: Session, req: PreviewRequest) -> EngineResult:
         ability=_dec(req.ability),
     )
     return calculate(score_input, ruleset_of(version))
-
-
-def _input_text(record: CollegeRecord) -> list[str] | str | None:
-    if record.ratings is not None:
-        return list(record.ratings)
-    return None if record.value is None else format(record.value, "f")
 
 
 def _record_value(record: CollegeRecord) -> MoralValue:
@@ -129,6 +126,18 @@ def _student_input(
             )
         )
     }
+    open_issues = list(
+        db.scalars(
+            select(ScoreInputIssue).where(
+                ScoreInputIssue.year_id == year.id,
+                ScoreInputIssue.student_id == student.id,
+                ScoreInputIssue.resolved.is_(False),
+            )
+        )
+    )
+    for issue in open_issues:
+        if issue.field is not None:
+            records.pop(ScoreField(issue.field), None)
     ability, ability_detail = _ability(db, year, student)
 
     def value(field: ScoreField) -> Decimal | None:
@@ -155,8 +164,13 @@ def _student_input(
         moral_deduction=value(ScoreField.MORAL_DEDUCTION),
         ability=ability,
     )
-    inputs = {f.value: _input_text(r) for f, r in records.items()}
-    return score_input, ability, {"inputs": inputs, "ability": ability_detail}
+    inputs = {f.value: input_text(r) for f, r in records.items()}
+    flags = [i.field for i in open_issues if quality_direct is None or i.field == ScoreField.GPA]
+    return (
+        score_input,
+        ability,
+        {"inputs": inputs, "ability": ability_detail, "input_issues": flags},
+    )
 
 
 def _items(result: EngineResult) -> list[dict[str, Any]]:
@@ -180,6 +194,7 @@ def compute_year(
     db: Session, actor: User, year_id: int, class_name: str | None, reason: str
 ) -> tuple[int, int]:
     """核算一个学年（可限定班级）全部在籍学生，返回 (核算人数, 综测成绩变化人数)。"""
+    begin_score_snapshot(db, write=True)
     year = get_year(db, year_id)
     require_not_closed(year)
     ruleset = ruleset_of(year.rule_version)
@@ -233,7 +248,11 @@ def stored_scores(
     query = (
         select(ScoreResult)
         .join(User, User.id == ScoreResult.student_id)
-        .where(ScoreResult.year_id == year_id)
+        .where(
+            ScoreResult.year_id == year_id,
+            User.is_active.is_(True),
+            User.role_rows.any(UserRole.role == Role.STUDENT),
+        )
         .order_by(User.class_name, User.username)
     )
     if user.has_role(Role.COLLEGE_ADMIN):

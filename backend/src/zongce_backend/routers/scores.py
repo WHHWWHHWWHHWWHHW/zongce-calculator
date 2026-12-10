@@ -4,8 +4,9 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Response, UploadFile
 
+from ..db import begin_score_snapshot
 from ..deps import AdminUser, AppSettings, CurrentUser, DbSession, ReviewerUser
-from ..models import ScoreField
+from ..models import Role, ScoreField
 from ..schemas.scores import (
     CollegeImportResult,
     CollegeRecordOut,
@@ -14,10 +15,12 @@ from ..schemas.scores import (
     ComputeResult,
     PreviewRequest,
     RankRow,
+    ReadinessRow,
+    ResolveImportIssue,
     ScoreOut,
     StoredScoreOut,
 )
-from ..services import college, ranking, scoring
+from ..services import college, ranking, readiness, scoring
 from ..services.years import get_year
 from .users import read_upload
 
@@ -90,10 +93,21 @@ def compute(year_id: int, body: ComputeRequest, admin: AdminUser, db: DbSession)
 def scores(
     year_id: int, user: CurrentUser, db: DbSession, class_name: str | None = None
 ) -> list[StoredScoreOut]:
+    begin_score_snapshot(db)
     results = scoring.stored_scores(db, user, year_id, class_name)
+    admin = user.has_role(Role.COLLEGE_ADMIN)
+    reviewer = user.has_role(Role.CLASS_REVIEWER) and user.class_name is not None
+    checks = readiness.check(
+        db,
+        get_year(db, year_id),
+        class_name if admin else user.class_name,
+        student_id=None if admin or reviewer else user.id,
+    )
+    issues = {c.student_username: c.issues for c in checks if c.student_username is not None}
     rows = {r.username: r for r in ranking.rank(results)}
     return [
         StoredScoreOut(
+            issues=issues.get(r.student.username, []),
             student_username=r.student.username,
             student_name=r.student.name,
             class_name=r.student.class_name,
@@ -111,10 +125,41 @@ def scores(
     ]
 
 
+@router.get(
+    "/years/{year_id}/scores/readiness",
+    response_model=list[ReadinessRow],
+    summary="核算缺项与导入待办",
+)
+def score_readiness(
+    year_id: int, user: ReviewerUser, db: DbSession, class_name: str | None = None
+) -> list[ReadinessRow]:
+    scoring.require_class_access(user, class_name)
+    admin = user.has_role(Role.COLLEGE_ADMIN)
+    return readiness.check(
+        db, get_year(db, year_id), class_name if admin else user.class_name, show_unmatched=admin
+    )
+
+
+@router.post(
+    "/years/{year_id}/college-data/unmatched/{issue_id}/resolve",
+    status_code=204,
+    summary="记录未匹配行的复核结论",
+)
+def resolve_unmatched(
+    year_id: int, issue_id: int, body: ResolveImportIssue, admin: AdminUser, db: DbSession
+) -> None:
+    college.resolve_unmatched(db, admin, year_id, issue_id, body.reason)
+
+
 def _ranking(
     year_id: int, user: CurrentUser, db: DbSession, class_name: str | None
 ) -> list[RankRow]:
     scoring.require_class_access(user, class_name)
+    readiness.require_ready(
+        db,
+        get_year(db, year_id),
+        class_name if user.has_role(Role.COLLEGE_ADMIN) else user.class_name,
+    )
     results = scoring.stored_scores(db, user, year_id, class_name)
     return ranking.rank(results)
 

@@ -1,0 +1,176 @@
+"""正式排名与公示前，按当前班级名册、学院记录和已核定申报核对上次核算。"""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from zongce_ai.activity_records import class_key
+
+from ..db import begin_score_snapshot
+from ..errors import ConflictError
+from ..models import (
+    AcademicYear,
+    CollegeRecord,
+    Declaration,
+    DeclarationStatus,
+    Role,
+    ScoreField,
+    ScoreInputIssue,
+    ScoreResult,
+    User,
+    UserRole,
+)
+from ..schemas.scores import ReadinessRow
+
+LABELS = {
+    ScoreField.GPA: "学年 GPA",
+    ScoreField.QUALITY_DIRECT: "综合素质净分",
+    ScoreField.POLITICAL: "政治素养",
+    ScoreField.MORALITY: "品德修养",
+    ScoreField.DISCIPLINE: "纪律观念",
+    ScoreField.INTEGRITY: "诚信评价",
+    ScoreField.SECOND_CLASSROOM: "第二课堂",
+    ScoreField.PUBLIC_SERVICE: "公益劳动",
+    ScoreField.FITNESS_TEST: "体测",
+    ScoreField.DORM_CHECK: "宿舍检查",
+    ScoreField.MORAL_DEDUCTION: "思想品德附减分",
+}
+_DETAIL = tuple(
+    f for f in LABELS if f not in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION)
+)
+
+
+def input_text(record: CollegeRecord) -> list[str] | str | None:
+    if record.ratings is not None:
+        return list(record.ratings)
+    return None if record.value is None else format(record.value, "f")
+
+
+def check(
+    db: Session,
+    year: AcademicYear,
+    class_name: str | None = None,
+    *,
+    student_id: int | None = None,
+    show_unmatched: bool = False,
+) -> list[ReadinessRow]:
+    begin_score_snapshot(db)
+    class_name = class_name or None
+    roster = select(User).where(
+        User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
+    )
+    if class_name is not None:
+        roster = roster.where(User.class_name == class_name)
+    if student_id is not None:
+        roster = roster.where(User.id == student_id)
+    students = list(db.scalars(roster.order_by(User.username)))
+    ids = roster.with_only_columns(User.id)
+    records: dict[int, dict[ScoreField, CollegeRecord]] = defaultdict(dict)
+    for record in db.scalars(
+        select(CollegeRecord).where(
+            CollegeRecord.year_id == year.id, CollegeRecord.student_id.in_(ids)
+        )
+    ):
+        records[record.student_id][record.field] = record
+    problems: dict[int, dict[ScoreField, str]] = defaultdict(dict)
+    output: list[ReadinessRow] = []
+    for issue in db.scalars(
+        select(ScoreInputIssue)
+        .where(ScoreInputIssue.year_id == year.id, ScoreInputIssue.resolved.is_(False))
+        .order_by(ScoreInputIssue.id)
+    ):
+        if issue.student_id is not None:
+            if issue.field is not None:
+                problems[issue.student_id][ScoreField(issue.field)] = issue.message
+        elif student_id is None and (
+            class_name is None
+            or issue.class_name is None
+            or class_key(issue.class_name) == class_key(class_name)
+        ):
+            message = (
+                f"批次 #{issue.batch_id} 第 {issue.source_row} 行：{issue.message}"
+                if show_unmatched
+                else "有导入记录尚未匹配名册，请学院管理员核实"
+            )
+            output.append(
+                ReadinessRow(
+                    student_username=None,
+                    class_name=issue.class_name,
+                    issues=[message],
+                    unmatched_id=issue.id if show_unmatched else None,
+                )
+            )
+    stored = {
+        s.student_id: s
+        for s in db.scalars(
+            select(ScoreResult).where(
+                ScoreResult.year_id == year.id, ScoreResult.student_id.in_(ids)
+            )
+        ).unique()
+    }
+    approved: dict[int, list[dict[str, object]]] = defaultdict(list)
+    pending: set[int] = set()
+    for decl in db.scalars(
+        select(Declaration)
+        .where(
+            Declaration.year_id == year.id,
+            Declaration.student_id.in_(ids),
+            Declaration.status.in_((DeclarationStatus.APPROVED, DeclarationStatus.SUBMITTED)),
+        )
+        .order_by(Declaration.id)
+    ):
+        if decl.status == DeclarationStatus.SUBMITTED:
+            pending.add(decl.student_id)
+            continue
+        approved[decl.student_id].append(
+            {
+                "id": decl.id,
+                "catalog_code": decl.catalog_code,
+                "score": format(decl.approved_score or Decimal(0), "f"),
+            }
+        )
+    for student in students:
+        current = records[student.id]
+        flagged = problems[student.id]
+        inputs = {f.value: input_text(r) for f, r in current.items() if f not in flagged}
+        direct = inputs.get(ScoreField.QUALITY_DIRECT) is not None
+        required: Sequence[ScoreField] = (
+            (ScoreField.GPA, ScoreField.QUALITY_DIRECT) if direct else _DETAIL
+        )
+        issues = [
+            flagged.get(f, f"{LABELS[f]} 缺失") for f in required if inputs.get(f) in (None, [])
+        ]
+        for f in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION):
+            if not direct and f in flagged:
+                issues.append(flagged[f])
+        if not direct and student.id in pending:
+            issues.append("能力分申报待审核")
+        snap = stored.get(student.id)
+        if snap is None:
+            issues.append("尚未核算")
+        elif not issues and (
+            snap.rule_version_id != year.rule_version_id
+            or snap.detail.get("inputs") != inputs
+            or snap.detail.get("ability", {}).get("declarations", []) != approved[student.id]
+            or snap.detail.get("input_issues")
+        ):
+            issues.append("资料已变更，请重新核算")
+        if issues:
+            output.append(
+                ReadinessRow(
+                    student_username=student.username, class_name=student.class_name, issues=issues
+                )
+            )
+    return output
+
+
+def require_ready(db: Session, year: AcademicYear, class_name: str | None) -> None:
+    issues = check(db, year, class_name)
+    if issues:
+        raise ConflictError(
+            "资料不齐或尚待重新核算，请在核算页查看并处理缺项",
+            details=[row.model_dump() for row in issues],
+        )

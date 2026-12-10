@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..config import Settings
+from ..db import begin_score_snapshot
 from ..errors import AppError, ForbiddenError, NotFoundError
-from ..models import Appeal, AppealStatus, Publication, Role, ScoreResult, User, utcnow
+from ..models import Appeal, AppealStatus, Publication, Role, ScoreResult, User, UserRole, utcnow
 from ..schemas.publications import AppealResolve, PublicationCreate, PublicationOut
 from ..schemas.scores import RankRow
 from .ranking import rank
+from .readiness import require_ready
 from .years import get_year, require_not_closed
 
 
@@ -37,15 +39,24 @@ def to_out(publication: Publication) -> PublicationOut:
 def create(
     db: Session, actor: User, year_id: int, data: PublicationCreate, settings: Settings
 ) -> Publication:
+    begin_score_snapshot(db, write=True)
     year = get_year(db, year_id)
     require_not_closed(year)
-    results = [
-        r
-        for r in db.scalars(select(ScoreResult).where(ScoreResult.year_id == year.id)).unique()
-        if r.student.class_name == data.class_name
-    ]
+    results = list(
+        db.scalars(
+            select(ScoreResult)
+            .join(User, User.id == ScoreResult.student_id)
+            .where(
+                ScoreResult.year_id == year.id,
+                User.class_name == data.class_name,
+                User.is_active.is_(True),
+                User.role_rows.any(UserRole.role == Role.STUDENT),
+            )
+        ).unique()
+    )
     if not results:
         raise AppError("该班级还没有核算结果，请先核算")
+    require_ready(db, year, data.class_name)
     rows = rank(results)
     now = utcnow()
     publication = Publication(

@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from test_scores import compute, import_g1
+from test_scores import compute, import_confirmed_zeros, import_g1
 
 from backend_helpers import API, World
 from zongce_backend.models import Publication
@@ -14,6 +14,7 @@ def test_publication_and_appeals(client: TestClient, world: World, db: Session) 
     url = f"{API}/years/{world.year_id}/publications"
     empty = client.post(url, json={"class_name": "测试A班"}, headers=world.admin)
     assert empty.json()["error"]["message"] == "该班级还没有核算结果，请先核算"
+    import_confirmed_zeros(client, world, "TEST0001", "TEST0003")
     import_g1(client, world, "TEST0002")
     compute(client, world)
     created = client.post(url, json={"class_name": "测试A班"}, headers=world.admin)

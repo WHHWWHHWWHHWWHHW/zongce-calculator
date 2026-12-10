@@ -20,7 +20,14 @@ from sqlalchemy.orm import Session
 from backend_helpers import RULES, make_user
 from zongce_backend.cli import ALEMBIC_INI
 from zongce_backend.db import make_engine
-from zongce_backend.models import Base, CollegeRecord, Role, ScoreField
+from zongce_backend.models import (
+    Base,
+    CollegeRecord,
+    ImportBatch,
+    Role,
+    ScoreField,
+    ScoreInputIssue,
+)
 from zongce_backend.services.rules import create_rule_version
 from zongce_backend.services.years import create_year
 
@@ -51,6 +58,35 @@ def test_migrate_existing_scores_and_protect_deductions(tmp_path: Path) -> None:
     with Session(engine) as db:
         assert db.scalar(select(CollegeRecord.value)) == Decimal("3.6")
         db.add(CollegeRecord(**ids, field=ScoreField.MORAL_DEDUCTION, value=Decimal("2.5")))
+        db.commit()
+    with Session(engine) as db:
+        batch = ImportBatch(
+            year_id=ids["year_id"],
+            kind="college_data",
+            filename="测试.csv",
+            created_by=ids["updated_by"],
+        )
+        db.add(batch)
+        db.flush()
+        db.add(
+            ScoreInputIssue(
+                year_id=ids["year_id"],
+                batch_id=batch.id,
+                source_row=2,
+                identity_key="test",
+                kind="unmatched",
+                message="未匹配名册",
+            )
+        )
+        db.commit()
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        with pytest.raises(RuntimeError, match="未核实"):
+            command.downgrade(config, "0002")
+    with Session(engine) as db:
+        issue = db.scalar(select(ScoreInputIssue))
+        assert issue is not None
+        issue.resolved = True
         db.commit()
     with engine.begin() as connection:
         config.attributes["connection"] = connection

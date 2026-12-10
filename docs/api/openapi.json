@@ -1603,6 +1603,132 @@
         }
       }
     },
+    "/api/v1/years/{year_id}/scores/readiness": {
+      "get": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "核算缺项与导入待办",
+        "operationId": "score_readiness_api_v1_years__year_id__scores_readiness_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "class_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Class Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReadinessRow"
+                  },
+                  "title": "Response Score Readiness Api V1 Years  Year Id  Scores Readiness Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/years/{year_id}/college-data/unmatched/{issue_id}/resolve": {
+      "post": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "记录未匹配行的复核结论",
+        "operationId": "resolve_unmatched_api_v1_years__year_id__college_data_unmatched__issue_id__resolve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "issue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Issue Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveImportIssue"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/years/{year_id}/rankings": {
       "get": {
         "tags": [
@@ -4535,6 +4661,72 @@
         ],
         "title": "RankRow"
       },
+      "ReadinessRow": {
+        "properties": {
+          "student_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Username"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "unmatched_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmatched Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "student_username",
+          "class_name",
+          "issues"
+        ],
+        "title": "ReadinessRow"
+      },
+      "ResolveImportIssue": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ResolveImportIssue"
+      },
       "ReviewAction": {
         "type": "string",
         "enum": [
@@ -4830,6 +5022,13 @@
       },
       "StoredScoreOut": {
         "properties": {
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
           "student_username": {
             "type": "string",
             "title": "Student Username"
@@ -4904,6 +5103,7 @@
         },
         "type": "object",
         "required": [
+          "issues",
           "student_username",
           "student_name",
           "class_name",

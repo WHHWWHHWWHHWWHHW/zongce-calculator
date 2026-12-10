@@ -49,8 +49,15 @@ watch(() => years.selectedId, load, { immediate: true })
     </div>
     <el-empty v-if="!score && !loading" description="学院尚未核算本学年成绩" />
     <template v-if="score">
+      <el-alert
+        v-if="score.issues.length"
+        type="warning"
+        :closable="false"
+        title="当前成绩为预估"
+        :description="score.issues.join('、')"
+      />
       <el-descriptions :column="2" border class="summary">
-        <el-descriptions-item label="综合测评成绩">
+        <el-descriptions-item :label="score.issues.length ? '预估综合测评成绩' : '综合测评成绩'">
           <strong class="score final" data-testid="my-final">{{ score.final_score }}</strong>
         </el-descriptions-item>
         <el-descriptions-item label="学业水平（GPA）">{{ score.gpa }}</el-descriptions-item>

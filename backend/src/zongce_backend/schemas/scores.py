@@ -149,7 +149,20 @@ class ComputeResult(ApiModel):
     changed: int
 
 
+class ReadinessRow(ApiModel):
+    student_username: str | None
+    class_name: str | None
+    issues: list[str]
+    # 仅管理员可核销无法匹配名册的原表行。
+    unmatched_id: int | None = None
+
+
+class ResolveImportIssue(ApiModel):
+    reason: Reason
+
+
 class StoredScoreOut(ApiModel):
+    issues: list[str]
     student_username: str
     student_name: str
     class_name: str | None

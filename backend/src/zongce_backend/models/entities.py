@@ -162,6 +162,25 @@ class ImportBatch(TimestampMixin, Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
 
 
+class ScoreInputIssue(Base):
+    """尚未解决的成绩表问题。同一学年、学生及字段重复导入只保留一个待办。"""
+
+    __tablename__ = "score_input_issues"
+    __table_args__ = (UniqueConstraint("year_id", "identity_key"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), index=True)
+    identity_key: Mapped[str] = mapped_column(String(64))
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    class_name: Mapped[str | None] = mapped_column(String(64))
+    field: Mapped[str | None] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(String(512))
+    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batches.id"))
+    source_row: Mapped[int] = mapped_column(Integer)
+
+
 class CollegeRecord(TimestampMixin, Base):
     """学院提供的计分输入（GPA、基础分四项、思想品德评议等），每人每项一条。
 
