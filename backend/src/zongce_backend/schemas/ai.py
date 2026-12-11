@@ -18,6 +18,7 @@ class AiStatus(ApiModel):
 
 class MatchSuggestionOut(ApiModel):
     row: int = Field(description="名单中的行号（表头为第 1 行）")
+    source_class: str | None = Field(default=None, description="原活动名单上的班级")
     student_username: str
     student_name: str | None = Field(description="账号中的姓名；学号不存在时为空")
     status: MatchStatus

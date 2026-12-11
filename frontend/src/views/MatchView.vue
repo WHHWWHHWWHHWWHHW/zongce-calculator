@@ -217,6 +217,12 @@ const selectable = (row: Suggestion) =>
         >
           <el-table-column type="selection" width="40" :selectable="selectable" />
           <el-table-column prop="row" label="行" width="56" />
+          <el-table-column
+            v-if="result.suggestions.some((s) => s.source_class)"
+            prop="source_class"
+            label="原名单班级"
+            min-width="110"
+          />
           <el-table-column prop="student_username" label="学号" min-width="110" />
           <el-table-column label="姓名" min-width="90">
             <template #default="{ row }">{{ (row as Suggestion).student_name ?? '—' }}</template>

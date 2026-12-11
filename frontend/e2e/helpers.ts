@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { type APIRequestContext, expect, type Page } from '@playwright/test'
 
 import { ADMIN, ADMIN_PASSWORD, API } from './constants'
@@ -8,6 +9,19 @@ export async function apiLogin(request: APIRequestContext): Promise<Record<strin
   })
   expect(response.ok()).toBeTruthy()
   return { Authorization: `Bearer ${(await response.json()).access_token}` }
+}
+
+export async function documentRules(
+  request: APIRequestContext,
+  headers: Record<string, string>,
+): Promise<number> {
+  const read = (name: string) => JSON.parse(readFileSync(`../rules/${name}.json`, 'utf8'))
+  const result = await request.post(`${API}/rules`, {
+    headers,
+    data: { content: read('ujn-2020-023'), ability_catalog: read('ability-catalog-xxgc-2020') },
+  })
+  expect(result.ok()).toBeTruthy()
+  return (await result.json()).id
 }
 
 export function csv(name: string, text: string) {

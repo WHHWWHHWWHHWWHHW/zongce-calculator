@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from zongce_engine import ItemResult, ScoreResult, format_score
 
 from ..models import CollegeRecord, ScoreField
-from .common import ApiModel, DecimalStr, Reason, UtcDatetime, dec_str
+from .common import ApiModel, DecimalStr, NonNegativeDecimalStr, Reason, UtcDatetime, dec_str
 
 
 class MoralInput(ApiModel):
@@ -34,6 +34,7 @@ class PreviewRequest(ApiModel):
     morality: MoralInput | None = None
     discipline: MoralInput | None = None
     integrity: MoralInput | None = None
+    moral_deduction: NonNegativeDecimalStr | None = None
     second_classroom: DecimalStr | None = None
     public_service: DecimalStr | None = None
     fitness_test: DecimalStr | None = None
@@ -148,7 +149,22 @@ class ComputeResult(ApiModel):
     changed: int
 
 
+class ReadinessRow(ApiModel):
+    student_name: str | None = None
+    student_username: str | None
+    class_name: str | None
+    issues: list[str]
+    # 仅管理员可核销无法匹配名册的原表行。
+    unmatched_id: int | None = None
+
+
+class ResolveImportIssue(ApiModel):
+    reason: Reason
+
+
 class StoredScoreOut(ApiModel):
+    ability_approved_total: str | None = None
+    issues: list[str]
     student_username: str
     student_name: str
     class_name: str | None
@@ -164,6 +180,7 @@ class StoredScoreOut(ApiModel):
 
 
 class RankRow(ApiModel):
+    ability_approved_total: str | None = None
     rank: int
     class_name: str | None
     username: str

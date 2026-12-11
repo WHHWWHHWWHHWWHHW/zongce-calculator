@@ -30,9 +30,6 @@ async function load(): Promise<void> {
 
 onMounted(load)
 
-const canAppeal = (p: Schemas['PublicationOut']) =>
-  p.is_open && auth.hasRole('student') && auth.user?.class_name === p.class_name
-
 async function submitAppeal(): Promise<void> {
   if (!appealFor.value || !appealText.value.trim()) return
   busy.value = true
@@ -67,7 +64,7 @@ async function submitAppeal(): Promise<void> {
             p.is_open ? '公示中' : '已结束'
           }}</el-tag>
           <span class="muted">{{ formatTime(p.starts_at) }} 至 {{ formatTime(p.ends_at) }}</span>
-          <el-button v-if="canAppeal(p)" size="small" type="warning" @click="appealFor = p">
+          <el-button v-if="p.can_appeal" size="small" type="warning" @click="appealFor = p">
             提出异议
           </el-button>
         </div>

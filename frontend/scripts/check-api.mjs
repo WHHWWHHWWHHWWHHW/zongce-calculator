@@ -1,17 +1,25 @@
-// 检查 src/api/schema.d.ts 是否由当前的 docs/api/openapi.json 生成（防止前后端接口类型脱节）。
+// 复用 gen:api 的生成器和格式配置，在内存中对比，兼容 Windows 的签出换行。
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
+import * as prettier from 'prettier'
 
-const out = join(mkdtempSync(join(tmpdir(), 'zongce-api-')), 'schema.d.ts')
-const bin = (name) => join('node_modules', '.bin', name)
-execFileSync(bin('openapi-typescript'), ['../docs/api/openapi.json', '-o', out], {
-  stdio: 'ignore',
+const require = createRequire(import.meta.url)
+const manifest = require.resolve('openapi-typescript/package.json')
+const cli = join(dirname(manifest), require(manifest).bin['openapi-typescript'])
+const schema = 'src/api/schema.d.ts'
+const generated = execFileSync(process.execPath, [cli, '../docs/api/openapi.json'], {
+  encoding: 'utf8',
+  maxBuffer: 16 * 1024 * 1024,
 })
-execFileSync(bin('prettier'), ['--config', '.prettierrc.json', '--write', out], { stdio: 'ignore' })
-if (readFileSync(out, 'utf8') !== readFileSync('src/api/schema.d.ts', 'utf8')) {
+const formatted = await prettier.format(generated, {
+  ...(await prettier.resolveConfig(schema)),
+  filepath: schema,
+})
+if (readFileSync(schema, 'utf8').replaceAll('\r\n', '\n') !== formatted.replaceAll('\r\n', '\n')) {
   console.error('src/api/schema.d.ts 与 docs/api/openapi.json 不一致，请运行 pnpm gen:api')
-  process.exit(1)
+  process.exitCode = 1
+} else {
+  console.log('API 类型与 OpenAPI 文档一致')
 }
-console.log('API 类型与 OpenAPI 文档一致')

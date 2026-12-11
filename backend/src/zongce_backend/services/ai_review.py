@@ -24,13 +24,21 @@ from zongce_ai import (
 )
 from zongce_ai.activity_lists import parse_activity_list
 from zongce_ai.activity_records import class_key, records_from_entries
-from zongce_ai.names import majors_from, normalize_class
+from zongce_ai.names import DEFAULT_MAJORS, majors_from
 from zongce_ai.providers import AiProvider, image_recognition_available
 
-from ..catalog import CatalogItem
+from ..catalog import CatalogItem, identity_scope
 from ..config import Settings
 from ..errors import AppError
-from ..models import Declaration, DeclarationStatus, ReviewAction, Role, User, UserRole
+from ..models import (
+    AcademicYear,
+    Declaration,
+    DeclarationStatus,
+    ReviewAction,
+    Role,
+    User,
+    YearClass,
+)
 from ..schemas.ai import (
     AiStatus,
     AwardMatchResult,
@@ -41,9 +49,11 @@ from ..schemas.ai import (
 )
 from ..schemas.declarations import ReviewRequest
 from ..tabular import read_table
+from . import award_layout
 from . import declarations as declaration_service
+from .events import DOCUMENT
 from .rules import catalog_of
-from .years import get_year
+from .years import get_year, year_students
 
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
 _TEXT_SUFFIXES = (".pdf", ".txt")
@@ -59,25 +69,13 @@ def status(settings: Settings) -> AiStatus:
     )
 
 
-def _visible_students(db: Session, user: User) -> list[User]:
-    query = select(User).where(
-        User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
-    )
-    if not user.has_role(Role.COLLEGE_ADMIN):
-        if user.class_name is None:
+def _students(db: Session, year: AcademicYear, viewer: User | None = None) -> list[User]:
+    query = year_students(year)
+    if viewer is not None and not viewer.has_role(Role.COLLEGE_ADMIN):
+        if (own := viewer.class_for_year(year.id)) is None:
             return []
-        query = query.where(User.class_name == user.class_name)
+        query = query.where(YearClass.class_name == own)
     return list(db.scalars(query))
-
-
-def _active_students(db: Session) -> list[User]:
-    return list(
-        db.scalars(
-            select(User).where(
-                User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
-            )
-        )
-    )
 
 
 def _ocr(data: bytes, filename: str, provider: AiProvider) -> str:
@@ -87,7 +85,14 @@ def _ocr(data: bytes, filename: str, provider: AiProvider) -> str:
         raise AppError(str(exc)) from exc
 
 
-def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[str, bool]:
+def read_award_text(
+    filename: str,
+    data: bytes,
+    provider: AiProvider,
+    *,
+    notes: dict[tuple[int, int], str] | None = None,
+    majors: tuple[str, ...] = DEFAULT_MAJORS,
+) -> tuple[str, bool]:
     """返回按原页序拼接的名单文字，以及是否使用了 OCR。"""
     if filename.lower().endswith(_IMAGE_SUFFIXES):
         return _ocr(data, filename, provider), True
@@ -104,6 +109,7 @@ def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[s
 
     pages = []
     scanned = 0
+    line_offset = 0
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             for number, page in enumerate(pdf.pages, start=1):
@@ -123,7 +129,13 @@ def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[s
                         text = _ocr(png.getvalue(), "page.png", provider)
                     if not text.strip():
                         raise AppError(f"第 {number} 页扫描件未识别到文字，请检查原页后重试")
+                elif text.strip() and notes is not None:
+                    for (row, col), caption in award_layout.project_notes(
+                        page, text, majors
+                    ).items():
+                        notes[line_offset + row, col] = caption
                 pages.append(text)
+                line_offset += text.count("\n") + 1
     except AppError:
         raise
     except Exception as exc:  # pdfplumber 对损坏文件抛出多种异常
@@ -135,17 +147,31 @@ def read_award_text(filename: str, data: bytes, provider: AiProvider) -> tuple[s
 
 
 def activity_records_for_text(
-    text: str, item: CatalogItem, students: list[StudentRef], context: str, *, ocr: bool
+    text: str,
+    item: CatalogItem,
+    students: list[StudentRef],
+    context: str,
+    *,
+    ocr: bool,
+    notes: dict[tuple[int, int], str] | None = None,
 ) -> list[ExtractedRecord]:
     majors = majors_from(s.class_name for s in students if s.class_name)
     entries = parse_activity_list(text, majors, ocr=ocr).entries
     scored = [(o.code, o.name, o.score) for o in item.options]
-    return records_from_entries(
+    records = records_from_entries(
         entries,
         (item.code, scored, item.unit_score),
         students,
         default_level=context.strip() or "院级",
     )
+    if notes:
+        columns: Counter[int] = Counter()
+        for i, record in enumerate(records):
+            caption = notes.get((record.row, columns[record.row]))
+            if caption:
+                records[i] = record.model_copy(update={"project_note": caption})
+            columns[record.row] += 1
+    return records
 
 
 def award_match(
@@ -166,7 +192,7 @@ def award_match(
     year = get_year(db, year_id)
     item = catalog_of(year.rule_version).item(catalog_code)
     lower = filename.lower()
-    visible = _visible_students(db, user)
+    visible = _students(db, year, user)
     options = [(o.code, o.name) for o in item.options]
     columns: dict[str, str] = {}
     ignored: list[str] = []
@@ -175,11 +201,18 @@ def award_match(
     if lower.endswith(_TEXT_SUFFIXES + _IMAGE_SUFFIXES):
         if not item.options and item.unit_score is None:
             raise AppError(f"“{item.name}”需要人工给分，无法按名单比对")
-        text, used_ocr = read_award_text(filename, data, settings.ai_provider)
-        everyone = _active_students(db)
-        refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_name)
+        everyone = _students(db, year)
+        refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_for_year(year_id))
                 for s in everyone]  # fmt: skip
-        records = activity_records_for_text(text, item, refs, context, ocr=used_ocr)
+        notes: dict[tuple[int, int], str] = {}
+        text, used_ocr = read_award_text(
+            filename,
+            data,
+            settings.ai_provider,
+            notes=notes,
+            majors=majors_from(s.class_name for s in refs if s.class_name),
+        )
+        records = activity_records_for_text(text, item, refs, context, ocr=used_ocr, notes=notes)
         if not records:
             raise AppError("没有识别出名单：应包含“活动名称”、等级与分值，以及“班级 姓名”")
         resolvable = everyone
@@ -216,6 +249,10 @@ def award_match(
         ],
         [StudentRef(student_id=s.username, name=s.name) for s in resolvable],
         threshold=settings.ai_fast_track_threshold,
+        verify_projects=(
+            year.rule_version.rule_id == DOCUMENT
+            and identity_scope(catalog_code) == "campus_activity"
+        ),
     )
 
     hidden: set[str] = set()
@@ -223,11 +260,11 @@ def award_match(
         listed = [s.student_id for s in report.suggestions]
         known = set(db.scalars(select(User.username).where(User.username.in_(listed))))
         hidden = known - set(by_username)
-        own = class_key(user.class_name)
+        own = class_key(user.class_for_year(year_id))
         for s in report.suggestions:  # 按姓名没找到的：名单写的班级不是本班，也不显示
-            code = normalize_class(s.student_id.split(" ")[0]) if " " in s.student_id else None
-            if code is not None and class_key(code) != own:
+            if s.source_class is not None and class_key(s.source_class) != own:
                 hidden.add(s.student_id)
+    scope = identity_scope(catalog_code) if year.rule_version.rule_id == DOCUMENT else None
     option_names = dict(options)
     rows: list[MatchSuggestionOut] = []
     for s in report.suggestions:
@@ -235,13 +272,29 @@ def award_match(
             continue
         account = by_username.get(s.student_id)
         declaration = by_id.get(s.declaration_id) if s.declaration_id is not None else None
+        reasons = list(s.reasons)
+        if used_ocr:
+            reasons.append("名单经过 OCR，请与原件核对")
+        needs_identity = (
+            scope
+            and declaration
+            and (not declaration.event_key or (scope == "competition" and not declaration.work_key))
+        )
+        if needs_identity:
+            reasons.append("请在审核工作台核对并填写事项编号，竞赛还需作品编号")
+        route = (
+            Route.MANUAL
+            if (used_ocr or needs_identity) and s.route is Route.FAST_TRACK
+            else s.route
+        )
         rows.append(
             MatchSuggestionOut(
                 row=s.row,
                 student_username=s.student_id,
+                source_class=s.source_class,
                 student_name=None if account is None else account.name,
                 status=s.status,
-                route=Route.MANUAL if used_ocr and s.route is Route.FAST_TRACK else s.route,
+                route=route,
                 confidence=format(s.confidence, "f"),
                 declaration_id=s.declaration_id,
                 declaration_title=None if declaration is None else declaration.title,
@@ -249,7 +302,7 @@ def award_match(
                 form_option_name=option_names.get(s.form_option or ""),
                 declared_option=s.declared_option,
                 declared_option_name=option_names.get(s.declared_option or ""),
-                reasons=[*s.reasons, "名单经过 OCR，请与原件核对"] if used_ocr else list(s.reasons),
+                reasons=reasons,
             )
         )
     counts = Counter(r.route.value for r in rows)

@@ -2,27 +2,27 @@
 
 济南大学综合测评项目的平台开发分支，包含学生申报、人工审核、规则核算、排名公示，以及学院名单辅助比对。
 
-本分支 `codex/platform-readme-rules` 基于本地 `m5/rules-v2-engine`（`83b0d1d`）整理，保留完整开发历史。本 README 专门说明平台；原单文件计算器仍可直接打开 [zongce-calculator.html](./zongce-calculator.html)，其说明保留在 [main 分支](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/tree/main)。
+平台开发分支为 `feat/document-2020-023`，请从[后端交接文档](./backend/README.md)开始。使用历史 v1 连续积分规则预估时，可直接打开 [zongce-calculator.html](./zongce-calculator.html)，其说明保留在 [main 分支](https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator/tree/main)。
 
 ## 当前实现与边界
 
 | 模块 | 已有实现 | 边界 / 待办 |
 | --- | --- | --- |
-| 计分引擎 | 独立 Python 包、Decimal、规则版本、计分明细、黄金用例与 legacy 对拍 | v1 与 v2 按学年绑定，预估和核算共用所选版本 |
+| 计分引擎 | 独立 Python 包、Decimal、规则版本、计分明细、黄金用例与 legacy 对拍 | 023 号规则、历史 v1 与 v2 按学年绑定，预估和核算共用所选版本 |
 | 学生端 | 登录与首次改密、能力分申报、证明材料、成绩与预估、公示与异议 | 账号由管理员导入，不是学校统一认证 |
 | 审核与管理 | 本班申报审核、学院成绩导入、核算、排名、Excel 导出、审计 | 同分排名为 1、2、2、4；任何审核人均不能自审 |
 | 辅助比对 | Excel / CSV、文字活动名单，及 Windows 本机简体中文 OCR 识别的图片与扫描 PDF | 经 OCR 的名单需核对原件；启用方法见[本机运行](./docs/本机运行.md#9-回溯测试与名单比对) |
 | 回溯测试 | 对照官方成绩、比较舍入口径、统计报告与本机明细 | 历史报告不等于正式试运行验收通过 |
 | 运行方式 | 合成演示库、后端提供前端页面、SQLite 开发、MySQL 迁移 CI | 暂以本机运行为主；Docker Compose、HTTPS、备份恢复部署尚未完成 |
 
-AI 默认配置为 `ZONGCE_AI_PROVIDER=none`，当前主要依靠表格解析与规则匹配。`local` / `remote` 是预留接口，设置环境变量不会自动获得模型能力。准确率和节时指标须经人工标注与独立评测，不能用合成测试结果替代。
+AI 默认配置为 `ZONGCE_AI_PROVIDER=none`，当前主要依靠表格解析与规则匹配。设置 `local` 可在安装简体中文识别语言的 Windows 本机启用 OCR。准确率和节时指标须经人工标注与独立评测，不能用合成测试结果替代。
 
 ## 本机快速体验
 
 准备 **Python 3.11+（可由 uv 管理）**、**uv**、**Node.js 22（与 CI 一致）**、**pnpm 9.15.9（项目锁定版本）**。
 
 ```bash
-git clone --branch codex/platform-readme-rules https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator.git
+git clone --branch feat/document-2020-023 https://github.com/WHHWWHHWWHHWWHHW/zongce-calculator.git
 cd zongce-calculator
 bash scripts/local-demo.sh
 ```
@@ -77,7 +77,7 @@ pnpm dev
 | 目录 / 文件 | 用途 |
 | --- | --- |
 | `engine/` | 无 IO 的纯计分包 zongce_engine |
-| `rules/` | 计分 JSON Schema、v1 与 v2 学年规则、能力分申报目录 |
+| `rules/` | 计分 JSON Schema、023 号规则及历史学年规则、能力分申报目录 |
 | `backend/` | FastAPI、SQLAlchemy、Alembic、命令行 zongce |
 | `frontend/` | Vue 3、TypeScript、Element Plus、Pinia、Playwright |
 | `ai/pipeline/` / `ai/eval/` | 解析匹配、脱敏、评测与人工抽样工具 |
@@ -91,10 +91,12 @@ pnpm dev
 
 ## 计分口径与未决事项
 
+按济大信息院字〔2020〕023号核算时，在新建学年中选 `ujn-2020-023 1.0.0`。第二课堂每满 0.5 积分记 0.25 分，思想品德按附件一核减。学生预估与学院核算共用该学年规则。详见[条款、算例与独立复核方法](./docs/按023号文件核算.md)。
+
 v1 总分：`round4(综合素质 / 20 × 0.25 + GPA × 0.75)`，GPA 为 5 分制。具体公式见 [rules/ujn-v1.json](./rules/ujn-v1.json)。
 
 - v1 保持 legacy 口径，但按 [ADR 0002](./docs/adr/0002-精确十进制舍入.md) 放行已确认的精确十进制与二进制浮点边界差异。
-- [v2 项目规则](./rules/ujn-v2.json)按学年累计第二课堂积分。未满 10 积分记 0 分，达到 10 积分后按全部积分折算，封顶 5 分。思想品德不扣分，“放弃综合素质”待学院确认，平台沿用原流程。管理员按需运行 `uv run zongce load-rules rules/ujn-v2.json --catalog rules/ability-catalog-xxgc-2020.json`，然后在“学年与规则”中新建学年时选择 `ujn-v2 2.0.0`。
+- 历史学年绑定的 [v2 项目规则](./rules/ujn-v2.json)采用第二课堂 10 积分起算、思想品德零扣分的旧口径，可用于复现当时的计算结果。
 - 不根据历史学院表格自行改成截断；现有决定仍采用四舍五入。回溯工具的 truncate 选项用于比较口径。
 - 政策原文未入库；项目记录的依据是济大信息院字〔2020〕23 号。未决条款见 [规则疑点清单](./docs/rules-issues.md)，正式使用前需核实适用学年。
 

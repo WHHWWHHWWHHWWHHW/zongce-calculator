@@ -3,17 +3,19 @@
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from test_scores import compute, import_g1
+from test_scores import compute, import_confirmed_zeros, import_g1
 
 from backend_helpers import API, World
-from zongce_backend.models import Publication
+from zongce_backend.models import Publication, User
 
 
 def test_publication_and_appeals(client: TestClient, world: World, db: Session) -> None:
     url = f"{API}/years/{world.year_id}/publications"
     empty = client.post(url, json={"class_name": "测试A班"}, headers=world.admin)
     assert empty.json()["error"]["message"] == "该班级还没有核算结果，请先核算"
+    import_confirmed_zeros(client, world, "TEST0001", "TEST0003")
     import_g1(client, world, "TEST0002")
     compute(client, world)
     created = client.post(url, json={"class_name": "测试A班"}, headers=world.admin)
@@ -30,6 +32,13 @@ def test_publication_and_appeals(client: TestClient, world: World, db: Session) 
                           headers=world.admin).json()) == 1  # fmt: skip
     assert client.get(f"{API}/publications/{pub['id']}", headers=world.s3).status_code == 404
 
+    uid = db.scalar(select(User.id).where(User.username == "TEST0003"))
+    assert client.patch(
+        f"{API}/users/{uid}", headers=world.admin, json={"class_name": "测试B班"}
+    ).is_success
+    historical = client.get(f"{API}/publications/{pub['id']}", headers=world.s2).json()
+    assert historical["can_appeal"] is True
+    assert pub["can_appeal"] is False
     appeal_url = f"{API}/publications/{pub['id']}/appeals"
     appeal = client.post(appeal_url, json={"content": "我的体测成绩有误"}, headers=world.s2)
     assert appeal.status_code == 201

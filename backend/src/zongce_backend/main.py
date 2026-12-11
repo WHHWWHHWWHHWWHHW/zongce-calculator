@@ -47,6 +47,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_origins=settings.cors_origins,
             allow_methods=["*"],
             allow_headers=["*"],
+            expose_headers=[
+                "Content-Disposition",
+                "X-School-Range-Warnings",
+                "X-Unassigned-Students",
+            ],
         )
 
     api = APIRouter(prefix=API_PREFIX)

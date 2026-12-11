@@ -7,11 +7,22 @@ from sqlalchemy.orm import Session
 
 from .. import audit
 from ..config import Settings
+from ..db import begin_score_snapshot
 from ..errors import AppError, ForbiddenError, NotFoundError
-from ..models import Appeal, AppealStatus, Publication, Role, ScoreResult, User, utcnow
+from ..models import (
+    Appeal,
+    AppealStatus,
+    Publication,
+    Role,
+    User,
+    utcnow,
+    year_class,
+)
 from ..schemas.publications import AppealResolve, PublicationCreate, PublicationOut
 from ..schemas.scores import RankRow
 from .ranking import rank
+from .readiness import require_ready
+from .scoring import stored_scores
 from .years import get_year, require_not_closed
 
 
@@ -20,7 +31,15 @@ def is_open(publication: Publication) -> bool:
     return publication.closed_at is None and publication.starts_at <= now < publication.ends_at
 
 
-def to_out(publication: Publication) -> PublicationOut:
+def _in_student_class(user: User, publication: Publication) -> bool:
+    return (
+        user.has_role(Role.STUDENT)
+        and user.class_for_year(publication.year_id) == publication.class_name
+    )
+
+
+def to_out(publication: Publication, viewer: User) -> PublicationOut:
+    opened = is_open(publication)
     return PublicationOut(
         id=publication.id,
         year_id=publication.year_id,
@@ -29,7 +48,8 @@ def to_out(publication: Publication) -> PublicationOut:
         starts_at=publication.starts_at,
         ends_at=publication.ends_at,
         closed_at=publication.closed_at,
-        is_open=is_open(publication),
+        is_open=opened,
+        can_appeal=opened and _in_student_class(viewer, publication),
         rows=[RankRow.model_validate(r) for r in publication.snapshot],
     )
 
@@ -37,16 +57,14 @@ def to_out(publication: Publication) -> PublicationOut:
 def create(
     db: Session, actor: User, year_id: int, data: PublicationCreate, settings: Settings
 ) -> Publication:
-    year = get_year(db, year_id)
+    begin_score_snapshot(db, write=True)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
-    results = [
-        r
-        for r in db.scalars(select(ScoreResult).where(ScoreResult.year_id == year.id)).unique()
-        if r.student.class_name == data.class_name
-    ]
+    results = stored_scores(db, actor, year_id, data.class_name)
     if not results:
         raise AppError("该班级还没有核算结果，请先核算")
-    rows = rank(results)
+    require_ready(db, year, data.class_name)
+    rows = rank(results, year)
     now = utcnow()
     publication = Publication(
         year_id=year.id,
@@ -69,7 +87,7 @@ def create(
 
 def _visible(user: User, publication: Publication) -> bool:
     return user.has_role(Role.COLLEGE_ADMIN) or (
-        user.class_name is not None and user.class_name == publication.class_name
+        user.class_for_year(publication.year_id) == publication.class_name
     )
 
 
@@ -85,9 +103,7 @@ def list_for(db: Session, user: User, year_id: int | None) -> list[Publication]:
     if year_id is not None:
         query = query.where(Publication.year_id == year_id)
     if not user.has_role(Role.COLLEGE_ADMIN):
-        if user.class_name is None:
-            return []
-        query = query.where(Publication.class_name == user.class_name)
+        query = query.where(Publication.class_name == year_class(Publication.year_id, user.id))
     return list(db.scalars(query))
 
 
@@ -105,7 +121,7 @@ def close(db: Session, actor: User, publication_id: int) -> Publication:
 
 def create_appeal(db: Session, user: User, publication_id: int, content: str) -> Appeal:
     publication = get(db, user, publication_id)
-    if not user.has_role(Role.STUDENT) or user.class_name != publication.class_name:
+    if not _in_student_class(user, publication):
         raise ForbiddenError("只有本班学生可以对公示提出异议")
     if not is_open(publication):
         raise AppError("公示期已结束，不能再提出异议")

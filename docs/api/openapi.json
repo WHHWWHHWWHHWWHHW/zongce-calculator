@@ -542,6 +542,177 @@
         ]
       }
     },
+    "/api/v1/years/{year_id}/unassigned-students": {
+      "get": {
+        "tags": [
+          "规则与学年"
+        ],
+        "summary": "核对全学年未归班学生",
+        "operationId": "unassigned_students_api_v1_years__year_id__unassigned_students_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnassignedStudent"
+                  },
+                  "title": "Response Unassigned Students Api V1 Years  Year Id  Unassigned Students Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/years/{year_id}/classes/{username}": {
+      "get": {
+        "tags": [
+          "规则与学年"
+        ],
+        "summary": "查看学年综测归属班级",
+        "operationId": "get_class_api_v1_years__year_id__classes__username__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearClassOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "规则与学年"
+        ],
+        "summary": "核定学年综测归属班级",
+        "operationId": "update_class_api_v1_years__year_id__classes__username__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YearClassUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearClassOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/years/{year_id}/status": {
       "patch": {
         "tags": [
@@ -585,6 +756,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "无法关账。error.details 按学生或未匹配原表行列出 ReadinessRow 缺项。"
           },
           "422": {
             "description": "Validation Error",
@@ -1586,6 +1760,362 @@
                     "$ref": "#/components/schemas/StoredScoreOut"
                   },
                   "title": "Response Scores Api V1 Years  Year Id  Scores Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/years/{year_id}/scores/readiness": {
+      "get": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "核算缺项与导入待办",
+        "operationId": "score_readiness_api_v1_years__year_id__scores_readiness_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "class_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Class Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReadinessRow"
+                  },
+                  "title": "Response Score Readiness Api V1 Years  Year Id  Scores Readiness Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/years/{year_id}/college-data/unmatched/{issue_id}/resolve": {
+      "post": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "记录未匹配行的复核结论",
+        "operationId": "resolve_unmatched_api_v1_years__year_id__college_data_unmatched__issue_id__resolve_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "issue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Issue Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveImportIssue"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/scores/deduction-kinds": {
+      "get": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "Deduction Kinds",
+        "operationId": "deduction_kinds_api_v1_scores_deduction_kinds_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "prefixItems": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    ],
+                    "type": "array",
+                    "maxItems": 2,
+                    "minItems": 2
+                  },
+                  "type": "object",
+                  "title": "Response Deduction Kinds Api V1 Scores Deduction Kinds Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/years/{year_id}/deductions/{username}": {
+      "get": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "Get Deductions",
+        "operationId": "get_deductions_api_v1_years__year_id__deductions__username__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeductionRegister"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "Save Deductions",
+        "operationId": "save_deductions_api_v1_years__year_id__deductions__username__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeductionUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/years/{year_id}/school-export": {
+      "post": {
+        "tags": [
+          "成绩与核算"
+        ],
+        "summary": "按学校附件 3 导出班级报送表",
+        "operationId": "export_school_api_v1_years__year_id__school_export_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "year_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Year Id"
+            }
+          },
+          {
+            "name": "class_name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Class Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_export_school_api_v1_years__year_id__school_export_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/vnd.ms-excel": {}
+            },
+            "headers": {
+              "X-Unassigned-Students": {
+                "description": "该次导出时全学年未归班学生人数",
+                "schema": {
+                  "type": "integer"
                 }
               }
             }
@@ -2723,6 +3253,76 @@
         ],
         "title": "AuditLogOut"
       },
+      "AwardFacts": {
+        "properties": {
+          "option_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Code"
+          },
+          "team_size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Size"
+          },
+          "team_position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Position"
+          },
+          "concurrent_rank": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concurrent Rank"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          }
+        },
+        "type": "object",
+        "title": "AwardFacts"
+      },
       "AwardMatchResult": {
         "properties": {
           "catalog_code": {
@@ -2824,6 +3424,26 @@
           "catalog_code"
         ],
         "title": "Body_award_match_api_v1_years__year_id__ai_award_match_post"
+      },
+      "Body_export_school_api_v1_years__year_id__school_export_post": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Template"
+          },
+          "grades": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "Grades"
+          }
+        },
+        "type": "object",
+        "required": [
+          "template",
+          "grades"
+        ],
+        "title": "Body_export_school_api_v1_years__year_id__school_export_post"
       },
       "Body_import_college_data_api_v1_years__year_id__college_data_import_post": {
         "properties": {
@@ -3302,15 +3922,6 @@
       },
       "DeclarationCreate": {
         "properties": {
-          "year_id": {
-            "type": "integer",
-            "title": "Year Id"
-          },
-          "catalog_code": {
-            "type": "string",
-            "maxLength": 64,
-            "title": "Catalog Code"
-          },
           "option_code": {
             "anyOf": [
               {
@@ -3322,18 +3933,6 @@
               }
             ],
             "title": "Option Code"
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title"
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 5000,
-            "title": "Description",
-            "default": ""
           },
           "team_size": {
             "anyOf": [
@@ -3387,6 +3986,27 @@
             ],
             "title": "Quantity"
           },
+          "year_id": {
+            "type": "integer",
+            "title": "Year Id"
+          },
+          "catalog_code": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Catalog Code"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 5000,
+            "title": "Description",
+            "default": ""
+          },
           "claimed_score": {
             "anyOf": [
               {
@@ -3430,6 +4050,39 @@
           "student_name": {
             "type": "string",
             "title": "Student Name"
+          },
+          "event_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Scope"
+          },
+          "event_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Key"
+          },
+          "work_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Key"
           },
           "class_name": {
             "anyOf": [
@@ -3640,31 +4293,6 @@
             ],
             "title": "Option Code"
           },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 5000
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
           "team_size": {
             "anyOf": [
               {
@@ -3717,6 +4345,31 @@
             ],
             "title": "Quantity"
           },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "claimed_score": {
             "anyOf": [
               {
@@ -3733,6 +4386,100 @@
         },
         "type": "object",
         "title": "DeclarationUpdate"
+      },
+      "DeductionEntry": {
+        "properties": {
+          "incident": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Incident"
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 32,
+            "title": "Kind"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Source"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "incident",
+          "kind",
+          "source"
+        ],
+        "title": "DeductionEntry"
+      },
+      "DeductionRegister": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DeductionEntry"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "entries"
+        ],
+        "title": "DeductionRegister"
+      },
+      "DeductionUpdate": {
+        "properties": {
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/DeductionEntry"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Entries"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revision",
+          "entries",
+          "reason"
+        ],
+        "title": "DeductionUpdate"
       },
       "EvidenceOut": {
         "properties": {
@@ -3977,6 +4724,18 @@
             "type": "integer",
             "title": "Row",
             "description": "名单中的行号（表头为第 1 行）"
+          },
+          "source_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Class",
+            "description": "原活动名单上的班级"
           },
           "student_username": {
             "type": "string",
@@ -4267,6 +5026,19 @@
               }
             ]
           },
+          "moral_deduction": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moral Deduction"
+          },
           "second_classroom": {
             "anyOf": [
               {
@@ -4421,6 +5193,10 @@
             "type": "boolean",
             "title": "Is Open"
           },
+          "can_appeal": {
+            "type": "boolean",
+            "title": "Can Appeal"
+          },
           "rows": {
             "items": {
               "$ref": "#/components/schemas/RankRow"
@@ -4439,12 +5215,24 @@
           "ends_at",
           "closed_at",
           "is_open",
+          "can_appeal",
           "rows"
         ],
         "title": "PublicationOut"
       },
       "RankRow": {
         "properties": {
+          "ability_approved_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ability Approved Total"
+          },
           "rank": {
             "type": "integer",
             "title": "Rank"
@@ -4522,6 +5310,83 @@
         ],
         "title": "RankRow"
       },
+      "ReadinessRow": {
+        "properties": {
+          "student_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Name"
+          },
+          "student_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Student Username"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "unmatched_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmatched Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "student_username",
+          "class_name",
+          "issues"
+        ],
+        "title": "ReadinessRow"
+      },
+      "ResolveImportIssue": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ResolveImportIssue"
+      },
       "ReviewAction": {
         "type": "string",
         "enum": [
@@ -4595,6 +5460,42 @@
       },
       "ReviewRequest": {
         "properties": {
+          "facts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AwardFacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "event_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Key"
+          },
+          "work_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Key"
+          },
           "action": {
             "$ref": "#/components/schemas/ReviewAction"
           },
@@ -4743,7 +5644,9 @@
           "second_classroom",
           "public_service",
           "fitness_test",
-          "dorm_check"
+          "dorm_check",
+          "elective_average",
+          "moral_deduction"
         ],
         "title": "ScoreField",
         "description": "学院成绩表中的计分输入项（字段名与 CLAUDE.md §4 一致）。"
@@ -4816,6 +5719,24 @@
       },
       "StoredScoreOut": {
         "properties": {
+          "ability_approved_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ability Approved Total"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
           "student_username": {
             "type": "string",
             "title": "Student Username"
@@ -4890,6 +5811,7 @@
         },
         "type": "object",
         "required": [
+          "issues",
           "student_username",
           "student_name",
           "class_name",
@@ -4931,6 +5853,24 @@
           "user"
         ],
         "title": "TokenResponse"
+      },
+      "UnassignedStudent": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "name"
+        ],
+        "title": "UnassignedStudent"
       },
       "UserImportResult": {
         "properties": {
@@ -5116,6 +6056,48 @@
         ],
         "title": "ValidationError"
       },
+      "YearClassOut": {
+        "properties": {
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "class_name"
+        ],
+        "title": "YearClassOut"
+      },
+      "YearClassUpdate": {
+        "properties": {
+          "class_name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Class Name"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "class_name",
+          "reason"
+        ],
+        "title": "YearClassUpdate"
+      },
       "YearCreate": {
         "properties": {
           "name": {
@@ -5137,6 +6119,17 @@
       },
       "YearOut": {
         "properties": {
+          "rule_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Code"
+          },
           "id": {
             "type": "integer",
             "title": "Id"

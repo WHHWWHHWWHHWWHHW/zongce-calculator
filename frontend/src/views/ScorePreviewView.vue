@@ -38,6 +38,7 @@ const form = reactive({
   public_service: '',
   fitness_test: '',
   dorm_check: '',
+  moral_deduction: '',
   ability: '',
 })
 const moral = reactive(
@@ -83,6 +84,7 @@ async function calculate(): Promise<void> {
           public_service: opt(form.public_service),
           fitness_test: opt(form.fitness_test),
           dorm_check: opt(form.dorm_check),
+          moral_deduction: form.quality_mode === 'detail' ? opt(form.moral_deduction) : null,
           ability: opt(form.ability),
           ...moralInputs,
         },
@@ -147,6 +149,13 @@ async function calculate(): Promise<void> {
               moral[item.key].mode === 'ratings' ? '全班打分，逗号或空格分隔' : `0–${item.max}`
             "
             :data-testid="`pv-${item.key}`"
+          />
+        </el-form-item>
+        <el-form-item label="思想品德附减分合计">
+          <el-input
+            v-model="form.moral_deduction"
+            placeholder="填写核定扣分的正数，按所选学年规则生效"
+            data-testid="pv-moral-deduction"
           />
         </el-form-item>
         <el-divider content-position="left">综合能力表现（满分 70）</el-divider>

@@ -80,6 +80,14 @@ def test_ocr_award_headers_do_not_carry_previous_points() -> None:
     assert parse_activity_list(text).entries[1].points is None
 
 
+def test_typeset_decimal_in_staff_header() -> None:
+    rows = parse_activity_list("三等奖：1 分\n计科2501 张三\n工作人员：0 . 2 分\n计科2501 李四")
+    assert [(r.level, r.points) for r in rows.entries] == [
+        ("三等奖", Decimal(1)),
+        ("工作人员", Decimal("0.2")),
+    ]
+
+
 def test_choose_item_by_points_and_level() -> None:
     entries = _entries()
     chosen = {e.level: choose_item(e, _items()) for e in entries}

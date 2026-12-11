@@ -52,6 +52,12 @@ def test_match_and_confirm(client: TestClient, world: World, db: Session) -> Non
     d2 = _declare(client, world.s2, world.year_id, "c1_provincial_2")
     d3 = _declare(client, world.s3, world.year_id, "c1_national_1")
 
+    # 只有当年已提交的申报、尚未首次核算也应能由本班审核员匹配并确认。
+    subject = db.get(Declaration, d1)
+    assert subject is not None
+    assert client.patch(
+        f"{API}/users/{subject.student_id}", headers=world.admin, json={"is_active": False}
+    ).is_success
     mine = _match(client, world, world.reviewer)  # A 班审核员
     assert mine["catalog_name"] == "专业类或学术性竞赛"
     assert mine["skipped_rows"] == [6]
@@ -86,7 +92,7 @@ def test_match_and_confirm(client: TestClient, world: World, db: Session) -> Non
     assert [(i["declaration_id"], i["ok"]) for i in confirm["items"]] == [
         (d1, True), (d3, False), (9999, False),
     ]  # fmt: skip
-    db.expire_all()
+    db.rollback()  # 结束确认前的只读事务，在 MySQL 也能读到接口已提交的审核结果。
     assert db.get(Declaration, d1).status == DeclarationStatus.APPROVED  # type: ignore[union-attr]
     log = db.scalars(select(AuditLog).where(AuditLog.action == "declaration.approve")).one()
     assert log.reason is not None
@@ -206,6 +212,29 @@ def test_activity_list_by_class_and_name(client: TestClient, world: World, db: S
         client, world, world.admin, "学习部.txt", ACTIVITY_LIST.encode("gb18030")
     )
     assert "TEST7103" in {s["student_username"] for s in admin["suggestions"]}
+
+
+def test_named_class_controls_award_assignment_and_visibility(
+    client: TestClient, world: World, db: Session
+) -> None:
+    _people(db)
+    other = make_user(db, "TEST7104", Role.STUDENT, class_name="网安2401")
+    other.name = "张三"
+    db.commit()
+    text = (
+        "活动名称：某活动\n一等奖：2分\n网安2401 张三 网安2401 李四\n二等奖：1.5分\n计科2501 张三"
+    )
+    admin = _activity_match(client, world, world.admin, "名单.txt", text.encode())
+    assert [(s["student_username"], s["status"]) for s in admin["suggestions"]] == [
+        ("TEST7104", "not_declared"),
+        ("网安2401 李四", "unknown_student"),
+        ("TEST7101", "not_declared"),
+    ]
+    assert admin["suggestions"][1]["declaration_id"] is None
+    assert [s["source_class"] for s in admin["suggestions"]] == ["网安2401", "网安2401", "计科2501"]
+    mine = _activity_match(client, world, auth(client, "TEST7100"), "名单.txt", text.encode())
+    assert [s["student_username"] for s in mine["suggestions"]] == ["TEST7101"]
+    assert mine["out_of_scope_rows"] == 2
 
 
 def test_activity_list_pdf(
@@ -334,3 +363,42 @@ def test_mixed_pdf_preserves_page_order_and_reports_scan_failures(
     monkeypatch.setattr(ai_review, "_ocr", lambda *_args: "")
     with pytest.raises(AppError, match="第 2 页扫描件未识别到文字"):
         ai_review.read_award_text("unreadable.pdf", b"", settings.ai_provider)
+
+
+def test_pdf_project_captions_stay_with_their_column(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend_helpers import CATALOG
+    from zongce_ai import StudentRef
+    from zongce_backend.catalog import AbilityCatalog
+
+    def text_line(top: int, *cells: tuple[int, str]) -> dict[str, object]:
+        return {
+            "top": top,
+            "bottom": top + 10,
+            "text": " ".join(s for _, s in cells),
+            "chars": [
+                {"text": c, "x0": left + i * 5} for left, s in cells for i, c in enumerate(s)
+            ],
+        }
+
+    header = MagicMock(page_number=1)
+    header.extract_text.return_value = "活动名称：合成名单\n二等奖：1.5 分"
+    page = MagicMock(page_number=2)
+    layout = [
+        text_line(10, (10, "计科2501 张三"), (110, "计科2501 李四"), (210, "计科2501 李四")),
+        text_line(26, (110, "（摄影作品）"), (210, "（主题书信）")),
+        text_line(42, (10, "计科2501 张三")),
+        text_line(58, (50, "（偏离列）")),
+        text_line(75, (10, "计科2501 李四")),
+    ]
+    page.extract_text.return_value = "\n".join(str(line["text"]) for line in layout)
+    page.extract_text_lines.return_value = layout
+    book = MagicMock()
+    book.__enter__.return_value.pages = [header, page]
+    monkeypatch.setattr("pdfplumber.open", lambda _: book)
+    notes: dict[tuple[int, int], str] = {}
+    text, ocr = ai_review.read_award_text("测试.pdf", b"", AiProvider.NONE, notes=notes)
+    assert notes == {(3, 1): "第 2 页同列括注：摄影作品", (3, 2): "第 2 页同列括注：主题书信"}
+    students = [StudentRef(student_id="TEST0002", name="李四", class_name="计科2501")]
+    item = AbilityCatalog.model_validate(CATALOG).item("campus_culture_award")
+    records = ai_review.activity_records_for_text(text, item, students, "", ocr=ocr, notes=notes)
+    assert [r.project_note for r in records] == ["", notes[3, 1], notes[3, 2], "", ""]

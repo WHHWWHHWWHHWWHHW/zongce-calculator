@@ -23,6 +23,16 @@ def import_g1(client: TestClient, world: World, *usernames: str) -> Any:
     return client.post(url, files=upload("学院成绩.xlsx", data), headers=world.admin)
 
 
+def import_confirmed_zeros(client: TestClient, world: World, *usernames: str) -> None:
+    rows = [["学号", "学分绩点", "综合素质总分"], *[[u, "0", "0"] for u in usernames]]
+    result = client.post(
+        f"{API}/years/{world.year_id}/college-data/import",
+        files=upload("核定净分.xlsx", xlsx(rows)),
+        headers=world.admin,
+    )
+    assert result.json()["errors"] == []
+
+
 def approve_ability_38(client: TestClient, world: World, headers: dict[str, str]) -> None:
     for code, option in (
         ("honor_national", "national"),
@@ -218,7 +228,83 @@ def test_years_use_their_own_rules_and_credits(client: TestClient, world: World)
         assert stored["final_score"] == simulated["final_score"]
 
 
+def test_document_rules_from_source_tables_to_scores(client: TestClient, world: World) -> None:
+    rules = json.loads((REPO_ROOT / "rules/ujn-2020-023.json").read_text(encoding="utf-8"))
+    version = client.post(f"{API}/rules", headers=world.admin, json={"content": rules}).json()["id"]
+    year = client.post(
+        f"{API}/years", headers=world.admin, json={"name": "2027-2028", "rule_version_id": version}
+    ).json()["id"]
+    root = f"{API}/years/{year}"
+
+    def load(name: str, rows: list[list[Any]]) -> Any:
+        return client.post(
+            f"{root}/college-data/import", files=upload(name, xlsx(rows)), headers=world.admin
+        )
+
+    assert (
+        load(
+            "学年.xlsx",
+            [
+                [
+                    "学号",
+                    "平均绩点",
+                    "学年平均学分绩点",
+                    "品德修养",
+                    "积分总和",
+                    "思想品德附减分",
+                    "截止日期",
+                ],
+                ["TEST0002", 1, 3, 8, 9.5, 2.5, "2028-08-31"],
+            ],
+        ).json()["changed"]
+        == 4
+    )
+    for name in ("通选课.xlsx", "导出.xlsx"):
+        assert (
+            load(name, [["学号", "平均绩点", "平均学分绩点"], ["TEST0002", 1, 2]]).status_code
+            == 400
+        )
+    fit = load("体测.xlsx", [["学号", "总成绩"], ["TEST0002", 60], ["TEST0003", "免测"]]).json()
+    assert (fit["changed"], len(fit["errors"])) == (1, 1)
+    assert load("其他.xlsx", [["学号", "总成绩"], ["TEST0002", 80]]).status_code == 400
+    duplicate = load(
+        "公益劳动.xlsx",
+        [
+            ["学号", "总章数"],
+            ["TEST0002", 54],
+            ["TEST0002", 3],
+            ["TEST0003", 8],
+        ],
+    ).json()
+    assert (duplicate["changed"], len(duplicate["errors"])) == (1, 2)
+    assert (
+        load("核定.xlsx", [["学号", "思想品德附减分"], ["TEST0002", "-1"]]).json()["changed"] == 0
+    )
+    edit = client.put(
+        f"{root}/college-data/TEST0002/moral_deduction",
+        json={"value": "-1", "reason": "复核"},
+        headers=world.admin,
+    )
+    assert edit.status_code == 400
+    load("核定.xlsx", [["学号", "思想品德附减分"], ["TEST0002", "2.5"]])
+    inputs = {
+        "rule_version_id": version,
+        "gpa": "3",
+        "morality": {"score": "8"},
+        "second_classroom": "9.5",
+        "fitness_test": "60",
+        "moral_deduction": "2.5",
+    }
+    preview = client.post(f"{API}/score/preview", headers=world.s1, json=inputs).json()
+    assert client.post(f"{root}/scores/compute", headers=world.admin, json={}).status_code == 200
+    stored = client.get(f"{root}/scores", headers=world.s1).json()[0]
+    assert stored["moral_total"] == preview["moral_total"] == "5.5000"
+    assert stored["quality_total"] == preview["quality_total"] == "15.2500"
+    assert stored["final_score"] == preview["final_score"] == "2.4406"
+
+
 def test_compute_end_to_end_g1(client: TestClient, world: World, db: Session) -> None:
+    import_confirmed_zeros(client, world, "TEST0001", "TEST0101")
     import_g1(client, world, "TEST0002", "TEST0003")
     approve_ability_38(client, world, world.s1)
     approve_ability_38(client, world, world.s2)
@@ -273,6 +359,7 @@ def test_ties_share_rank_and_export(client: TestClient, world: World, db: Sessio
     assert student is not None
     student.name = '=HYPERLINK("http://example.invalid")'
     db.commit()
+    import_confirmed_zeros(client, world, "TEST0001")
     import_g1(client, world, "TEST0002", "TEST0003")
     compute(client, world)
     rows = client.get(

@@ -4,33 +4,33 @@ from typing import Annotated
 
 from pydantic import Field, StringConstraints
 
+from ..catalog import identity_scope
 from ..models import Declaration, DeclarationStatus, EvidenceFile, ReviewAction, ReviewRecord
 from .common import ApiModel, NonNegativeDecimalStr, Reason, UtcDatetime, dec_str
+from .events import EventKey
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
 
-class DeclarationCreate(ApiModel):
-    year_id: int
-    catalog_code: str = Field(max_length=64)
+class AwardFacts(ApiModel):
     option_code: str | None = Field(default=None, max_length=64)
-    title: Title
-    description: str = Field(default="", max_length=5000)
     team_size: int | None = Field(default=None, ge=1, le=100)
     team_position: int | None = Field(default=None, ge=1, le=100)
     concurrent_rank: int | None = Field(default=None, ge=1, le=10)
     quantity: int | None = Field(default=None, ge=1, le=1000)
+
+
+class DeclarationCreate(AwardFacts):
+    year_id: int
+    catalog_code: str = Field(max_length=64)
+    title: Title
+    description: str = Field(default="", max_length=5000)
     claimed_score: NonNegativeDecimalStr | None = None
 
 
-class DeclarationUpdate(ApiModel):
-    option_code: str | None = Field(default=None, max_length=64)
+class DeclarationUpdate(AwardFacts):
     title: Title | None = None
     description: str | None = Field(default=None, max_length=5000)
-    team_size: int | None = Field(default=None, ge=1, le=100)
-    team_position: int | None = Field(default=None, ge=1, le=100)
-    concurrent_rank: int | None = Field(default=None, ge=1, le=10)
-    quantity: int | None = Field(default=None, ge=1, le=1000)
     claimed_score: NonNegativeDecimalStr | None = None
 
 
@@ -53,6 +53,9 @@ class DeclarationOut(ApiModel):
     student_id: int
     student_username: str
     student_name: str
+    event_scope: str | None = None
+    event_key: str | None = None
+    work_key: str | None = None
     class_name: str | None
     catalog_code: str
     option_code: str | None
@@ -79,7 +82,10 @@ class DeclarationOut(ApiModel):
             student_id=d.student_id,
             student_username=d.student.username,
             student_name=d.student.name,
-            class_name=d.student.class_name,
+            event_scope=identity_scope(d.catalog_code),
+            event_key=d.event_key,
+            work_key=d.work_key,
+            class_name=d.student.class_for_year(d.year_id),
             catalog_code=d.catalog_code,
             option_code=d.option_code,
             title=d.title,
@@ -100,6 +106,9 @@ class DeclarationOut(ApiModel):
 
 
 class ReviewRequest(ApiModel):
+    facts: AwardFacts | None = None
+    event_key: EventKey | None = None
+    work_key: EventKey | None = None
     action: ReviewAction
     score: NonNegativeDecimalStr | None = None
     reason: Reason

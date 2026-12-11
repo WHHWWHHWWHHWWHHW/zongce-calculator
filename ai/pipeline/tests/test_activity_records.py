@@ -49,7 +49,7 @@ def test_resolve_students() -> None:
            for e in entries[:6]]  # fmt: skip
     assert got == [
         ("张三", "TEST0001", ""),  # 智能2501 = 人工智能2501
-        ("李四", "TEST0002", "班级与账号不一致"),
+        ("李四", None, "名单所列班级未找到该姓名，请核对班级名册"),
         ("王五", "TEST0003", ""),  # 重名但班级唯一
         ("王五", None, "重名（2 人），无法确定是哪位学生"),
         ("钱七", None, "按班级和姓名找不到学生"),
@@ -65,7 +65,7 @@ def test_records_and_matching() -> None:
         "TEST0001", "college_1", Decimal(2), "某辩论赛",
     )  # fmt: skip
     assert first.by_name
-    assert culture[1].confidence == Decimal("0.85")  # 班级不一致，交人工
+    assert culture[1].student_id == "网合25W3 李四"
     staff = culture[-1]
     assert staff.option_code is None
     assert staff.issues[-1] == "名单没有写分值或分值与该项目不符"  # 0.2 分不是校园文化活动获奖
@@ -77,7 +77,9 @@ def test_records_and_matching() -> None:
     report = match(culture, declarations, STUDENTS)
     by_row = [(s.student_id, s.status, s.route, s.declaration_id) for s in report.suggestions]
     assert by_row[0] == ("TEST0001", MatchStatus.CONSISTENT, Route.FAST_TRACK, 1)
-    assert by_row[1] == ("TEST0002", MatchStatus.CONSISTENT, Route.MANUAL, 3)  # 置信度不够
+    assert by_row[1] == ("网合25W3 李四", MatchStatus.UNKNOWN_STUDENT, Route.MANUAL, None)
+    mismatch = match([culture[1]], [declarations[2]], STUDENTS)
+    assert mismatch.unmatched_declarations == (3,)
     assert by_row[3][1] is MatchStatus.UNKNOWN_STUDENT
     assert report.suggestions[3].reasons == ("重名（2 人），无法确定是哪位学生",)
     # 另一个活动，不算重复；“第一名 2 分”靠分值与默认的院级推断选项，置信度 0.85，交人工
@@ -90,6 +92,19 @@ def test_records_and_matching() -> None:
         [staff], [DeclarationRef(id=9, student_id="TEST0002", option_code=None)], STUDENTS
     )
     assert report.suggestions[0].status is MatchStatus.CONSISTENT  # 按次计分没有选项也算一致
+    candidate = match(
+        [staff],
+        [DeclarationRef(id=9, student_id="TEST0002", option_code=None)],
+        STUDENTS,
+        threshold=Decimal("0.8"),
+    )
+    assert candidate.suggestions[0].route is Route.MANUAL  # 只有姓名，降低阈值也需要核实班级
+
+
+def test_duplicate_accounts_in_one_class_need_roster_correction() -> None:
+    entry = parse_activity_list(TEXT).entries[2]
+    duplicate = StudentRef(student_id="TEST0006", name="王五", class_name="计科2501")
+    assert resolve(entry, [*STUDENTS, duplicate]) == (None, "同班同名对应多个账号，请核对班级名册")
 
 
 def test_ambiguous_option_is_reported() -> None:

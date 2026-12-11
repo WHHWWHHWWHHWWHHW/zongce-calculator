@@ -24,26 +24,26 @@ router = APIRouter(tags=["公示与异议"])
 def create(
     year_id: int, body: PublicationCreate, admin: AdminUser, db: DbSession, settings: AppSettings
 ) -> PublicationOut:
-    return service.to_out(service.create(db, admin, year_id, body, settings))
+    return service.to_out(service.create(db, admin, year_id, body, settings), admin)
 
 
 @router.get("/publications", response_model=list[PublicationOut], summary="公示列表")
 def list_publications(
     user: CurrentUser, db: DbSession, year_id: int | None = None
 ) -> list[PublicationOut]:
-    return [service.to_out(p) for p in service.list_for(db, user, year_id)]
+    return [service.to_out(p, user) for p in service.list_for(db, user, year_id)]
 
 
 @router.get("/publications/{publication_id}", response_model=PublicationOut, summary="公示详情")
 def get(publication_id: int, user: CurrentUser, db: DbSession) -> PublicationOut:
-    return service.to_out(service.get(db, user, publication_id))
+    return service.to_out(service.get(db, user, publication_id), user)
 
 
 @router.post(
     "/publications/{publication_id}/close", response_model=PublicationOut, summary="提前结束公示"
 )
 def close(publication_id: int, admin: AdminUser, db: DbSession) -> PublicationOut:
-    return service.to_out(service.close(db, admin, publication_id))
+    return service.to_out(service.close(db, admin, publication_id), admin)
 
 
 @router.post(

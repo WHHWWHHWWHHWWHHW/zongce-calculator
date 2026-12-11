@@ -176,7 +176,7 @@ def main(argv: list[str] | None = None) -> None:
     demo.add_argument("--classes", type=int, default=2)
     demo.add_argument("--students", type=int, default=30, help="每班人数（至少 10）")
     demo.add_argument("--seed", type=int, default=1, help="随机种子，相同种子生成相同成绩")
-    demo.add_argument("--rules", type=Path, default=REPO_RULES / "ujn-v1.json")
+    demo.add_argument("--rules", type=Path, default=REPO_RULES / "ujn-2020-023.json")
     demo.add_argument("--catalog", type=Path, default=REPO_RULES / "ability-catalog-xxgc-2020.json")
     demo.add_argument("--password-stdin", action="store_true", help="从标准输入读取演示密码")
     serve = sub.add_parser("serve", help="启动 API 服务")

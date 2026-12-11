@@ -63,3 +63,24 @@ def test_custom_threshold() -> None:
     declaration = DeclarationRef(id=1, student_id="TEST01001", option_code="a")
     report = match([record], [declaration], STUDENTS, threshold=Decimal("0.8"))
     assert report.suggestions[0].route is Route.FAST_TRACK
+
+
+def test_campus_award_occurrences_keep_their_evidence() -> None:
+    first = _record(2, "TEST01001", "a").model_copy(
+        update={"by_name": True, "group": "活动甲", "project_note": "第 1 页同列括注：摄影作品"}
+    )
+    second = first.model_copy(update={"project_note": "第 1 页同列括注：书信创作"})
+    third = first.model_copy(
+        update={"row": 4, "option_code": None, "option_text": "工作人员", "project_note": ""}
+    )
+    other = first.model_copy(update={"row": 8, "group": "活动乙"})
+    claims = [DeclarationRef(id=11, student_id="TEST01001", option_code="a")]
+    result = match([first, second, third, other], claims, STUDENTS, verify_projects=True)
+    for suggestion in result.suggestions[:3]:
+        assert suggestion.status is MatchStatus.UNCERTAIN
+        assert suggestion.route is Route.MANUAL
+        assert suggestion.declaration_id is None
+    assert first.project_note in result.suggestions[0].reasons
+    assert second.project_note in result.suggestions[1].reasons
+    assert "工作人员" in result.suggestions[2].reasons
+    assert result.suggestions[3].declaration_id == 11

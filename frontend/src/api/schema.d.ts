@@ -182,6 +182,41 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/years/{year_id}/unassigned-students': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** 核对全学年未归班学生 */
+    get: operations['unassigned_students_api_v1_years__year_id__unassigned_students_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/classes/{username}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** 查看学年综测归属班级 */
+    get: operations['get_class_api_v1_years__year_id__classes__username__get']
+    /** 核定学年综测归属班级 */
+    put: operations['update_class_api_v1_years__year_id__classes__username__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/years/{year_id}/status': {
     parameters: {
       query?: never
@@ -460,6 +495,92 @@ export interface paths {
     get: operations['scores_api_v1_years__year_id__scores_get']
     put?: never
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/scores/readiness': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** 核算缺项与导入待办 */
+    get: operations['score_readiness_api_v1_years__year_id__scores_readiness_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/college-data/unmatched/{issue_id}/resolve': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** 记录未匹配行的复核结论 */
+    post: operations['resolve_unmatched_api_v1_years__year_id__college_data_unmatched__issue_id__resolve_post']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/scores/deduction-kinds': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Deduction Kinds */
+    get: operations['deduction_kinds_api_v1_scores_deduction_kinds_get']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/deductions/{username}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get Deductions */
+    get: operations['get_deductions_api_v1_years__year_id__deductions__username__get']
+    /** Save Deductions */
+    put: operations['save_deductions_api_v1_years__year_id__deductions__username__put']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/years/{year_id}/school-export': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** 按学校附件 3 导出班级报送表 */
+    post: operations['export_school_api_v1_years__year_id__school_export_post']
     delete?: never
     options?: never
     head?: never
@@ -832,6 +953,19 @@ export interface components {
        */
       created_at: string
     }
+    /** AwardFacts */
+    AwardFacts: {
+      /** Option Code */
+      option_code?: string | null
+      /** Team Size */
+      team_size?: number | null
+      /** Team Position */
+      team_position?: number | null
+      /** Concurrent Rank */
+      concurrent_rank?: number | null
+      /** Quantity */
+      quantity?: number | null
+    }
     /** AwardMatchResult */
     AwardMatchResult: {
       /** Catalog Code */
@@ -883,6 +1017,13 @@ export interface components {
        * @default
        */
       context: string
+    }
+    /** Body_export_school_api_v1_years__year_id__school_export_post */
+    Body_export_school_api_v1_years__year_id__school_export_post: {
+      /** Template */
+      template: string
+      /** Grades */
+      grades: string
     }
     /** Body_import_college_data_api_v1_years__year_id__college_data_import_post */
     Body_import_college_data_api_v1_years__year_id__college_data_import_post: {
@@ -1045,19 +1186,8 @@ export interface components {
     }
     /** DeclarationCreate */
     DeclarationCreate: {
-      /** Year Id */
-      year_id: number
-      /** Catalog Code */
-      catalog_code: string
       /** Option Code */
       option_code?: string | null
-      /** Title */
-      title: string
-      /**
-       * Description
-       * @default
-       */
-      description: string
       /** Team Size */
       team_size?: number | null
       /** Team Position */
@@ -1066,6 +1196,17 @@ export interface components {
       concurrent_rank?: number | null
       /** Quantity */
       quantity?: number | null
+      /** Year Id */
+      year_id: number
+      /** Catalog Code */
+      catalog_code: string
+      /** Title */
+      title: string
+      /**
+       * Description
+       * @default
+       */
+      description: string
       /** Claimed Score */
       claimed_score?: string | null
     }
@@ -1081,6 +1222,12 @@ export interface components {
       student_username: string
       /** Student Name */
       student_name: string
+      /** Event Scope */
+      event_scope?: string | null
+      /** Event Key */
+      event_key?: string | null
+      /** Work Key */
+      work_key?: string | null
       /** Class Name */
       class_name: string | null
       /** Catalog Code */
@@ -1124,10 +1271,6 @@ export interface components {
     DeclarationUpdate: {
       /** Option Code */
       option_code?: string | null
-      /** Title */
-      title?: string | null
-      /** Description */
-      description?: string | null
       /** Team Size */
       team_size?: number | null
       /** Team Position */
@@ -1136,8 +1279,39 @@ export interface components {
       concurrent_rank?: number | null
       /** Quantity */
       quantity?: number | null
+      /** Title */
+      title?: string | null
+      /** Description */
+      description?: string | null
       /** Claimed Score */
       claimed_score?: string | null
+    }
+    /** DeductionEntry */
+    DeductionEntry: {
+      /** Incident */
+      incident: string
+      /** Kind */
+      kind: string
+      /** Source */
+      source: string
+      /** Points */
+      points?: string | null
+    }
+    /** DeductionRegister */
+    DeductionRegister: {
+      /** Revision */
+      revision: number
+      /** Entries */
+      entries: components['schemas']['DeductionEntry'][]
+    }
+    /** DeductionUpdate */
+    DeductionUpdate: {
+      /** Revision */
+      revision: number
+      /** Entries */
+      entries: components['schemas']['DeductionEntry'][]
+      /** Reason */
+      reason: string
     }
     /** EvidenceOut */
     EvidenceOut: {
@@ -1238,6 +1412,11 @@ export interface components {
        * @description 名单中的行号（表头为第 1 行）
        */
       row: number
+      /**
+       * Source Class
+       * @description 原活动名单上的班级
+       */
+      source_class?: string | null
       /** Student Username */
       student_username: string
       /**
@@ -1313,6 +1492,8 @@ export interface components {
       morality?: components['schemas']['MoralInput'] | null
       discipline?: components['schemas']['MoralInput'] | null
       integrity?: components['schemas']['MoralInput'] | null
+      /** Moral Deduction */
+      moral_deduction?: string | null
       /** Second Classroom */
       second_classroom?: string | null
       /** Public Service */
@@ -1360,11 +1541,15 @@ export interface components {
       closed_at: string | null
       /** Is Open */
       is_open: boolean
+      /** Can Appeal */
+      can_appeal: boolean
       /** Rows */
       rows: components['schemas']['RankRow'][]
     }
     /** RankRow */
     RankRow: {
+      /** Ability Approved Total */
+      ability_approved_total?: string | null
       /** Rank */
       rank: number
       /** Class Name */
@@ -1385,6 +1570,24 @@ export interface components {
       competence_total: string | null
       /** Ability Total */
       ability_total: string
+    }
+    /** ReadinessRow */
+    ReadinessRow: {
+      /** Student Name */
+      student_name?: string | null
+      /** Student Username */
+      student_username: string | null
+      /** Class Name */
+      class_name: string | null
+      /** Issues */
+      issues: string[]
+      /** Unmatched Id */
+      unmatched_id?: number | null
+    }
+    /** ResolveImportIssue */
+    ResolveImportIssue: {
+      /** Reason */
+      reason: string
     }
     /**
      * ReviewAction
@@ -1414,6 +1617,11 @@ export interface components {
     }
     /** ReviewRequest */
     ReviewRequest: {
+      facts?: components['schemas']['AwardFacts'] | null
+      /** Event Key */
+      event_key?: string | null
+      /** Work Key */
+      work_key?: string | null
       action: components['schemas']['ReviewAction']
       /** Score */
       score?: string | null
@@ -1484,6 +1692,8 @@ export interface components {
       | 'public_service'
       | 'fitness_test'
       | 'dorm_check'
+      | 'elective_average'
+      | 'moral_deduction'
     /**
      * ScoreOut
      * @description 计分结果。各合计值为 4 位小数的展示值；精确值见 items[].raw / score。
@@ -1508,6 +1718,10 @@ export interface components {
     }
     /** StoredScoreOut */
     StoredScoreOut: {
+      /** Ability Approved Total */
+      ability_approved_total?: string | null
+      /** Issues */
+      issues: string[]
       /** Student Username */
       student_username: string
       /** Student Name */
@@ -1550,6 +1764,13 @@ export interface components {
       /** Must Change Password */
       must_change_password: boolean
       user: components['schemas']['UserOut']
+    }
+    /** UnassignedStudent */
+    UnassignedStudent: {
+      /** Username */
+      username: string
+      /** Name */
+      name: string
     }
     /** UserImportResult */
     UserImportResult: {
@@ -1603,6 +1824,18 @@ export interface components {
       /** Context */
       ctx?: Record<string, never>
     }
+    /** YearClassOut */
+    YearClassOut: {
+      /** Class Name */
+      class_name: string | null
+    }
+    /** YearClassUpdate */
+    YearClassUpdate: {
+      /** Class Name */
+      class_name: string
+      /** Reason */
+      reason: string
+    }
     /** YearCreate */
     YearCreate: {
       /** Name */
@@ -1612,6 +1845,8 @@ export interface components {
     }
     /** YearOut */
     YearOut: {
+      /** Rule Code */
+      rule_code?: string | null
       /** Id */
       id: number
       /** Name */
@@ -1999,6 +2234,105 @@ export interface operations {
       }
     }
   }
+  unassigned_students_api_v1_years__year_id__unassigned_students_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['UnassignedStudent'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  get_class_api_v1_years__year_id__classes__username__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['YearClassOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  update_class_api_v1_years__year_id__classes__username__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['YearClassUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['YearClassOut']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
   set_status_api_v1_years__year_id__status_patch: {
     parameters: {
       query?: never
@@ -2022,6 +2356,13 @@ export interface operations {
         content: {
           'application/json': components['schemas']['YearOut']
         }
+      }
+      /** @description 无法关账。error.details 按学生或未匹配原表行列出 ReadinessRow 缺项。 */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Validation Error */
       422: {
@@ -2614,6 +2955,200 @@ export interface operations {
         }
         content: {
           'application/json': components['schemas']['StoredScoreOut'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  score_readiness_api_v1_years__year_id__scores_readiness_get: {
+    parameters: {
+      query?: {
+        class_name?: string | null
+      }
+      header?: never
+      path: {
+        year_id: number
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ReadinessRow'][]
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  resolve_unmatched_api_v1_years__year_id__college_data_unmatched__issue_id__resolve_post: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        issue_id: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResolveImportIssue']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  deduction_kinds_api_v1_scores_deduction_kinds_get: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            [key: string]: [string, string | null]
+          }
+        }
+      }
+    }
+  }
+  get_deductions_api_v1_years__year_id__deductions__username__get: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['DeductionRegister']
+        }
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  save_deductions_api_v1_years__year_id__deductions__username__put: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        year_id: number
+        username: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeductionUpdate']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation Error */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['HTTPValidationError']
+        }
+      }
+    }
+  }
+  export_school_api_v1_years__year_id__school_export_post: {
+    parameters: {
+      query: {
+        class_name: string
+      }
+      header?: never
+      path: {
+        year_id: number
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': components['schemas']['Body_export_school_api_v1_years__year_id__school_export_post']
+      }
+    }
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          /** @description 该次导出时全学年未归班学生人数 */
+          'X-Unassigned-Students'?: number
+          [name: string]: unknown
+        }
+        content: {
+          'application/vnd.ms-excel': unknown
         }
       }
       /** @description Validation Error */

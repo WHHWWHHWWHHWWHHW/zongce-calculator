@@ -1,5 +1,6 @@
 """数据库引擎与会话。"""
 
+import sqlite3
 from collections.abc import Iterator
 from typing import Any
 
@@ -21,6 +22,14 @@ def make_engine(url: str) -> Engine:
             cursor.close()
 
     return engine
+
+
+def begin_score_snapshot(db: Session, *, write: bool = False) -> None:
+    """SQLite 默认的 SELECT 不开启事务；核算与排名须读取同一版本的名册和成绩。"""
+    connection = db.connection()
+    driver = connection.connection.driver_connection
+    if isinstance(driver, sqlite3.Connection) and not driver.in_transaction:
+        connection.exec_driver_sql("BEGIN IMMEDIATE" if write else "BEGIN")
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

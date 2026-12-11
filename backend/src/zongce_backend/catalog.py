@@ -168,3 +168,21 @@ def aggregate(
             }
         )
     return total, detail
+
+
+def identity_scope(code: str) -> str | None:
+    if code.startswith("honor_"):
+        return "honor"
+    if code in ("competition", "volunteer_contest"):
+        return "competition"
+    if code in ("good_deeds", "outstanding_deeds"):
+        return "deed"
+    if code in ("university_games", "college_games", "ball_games"):
+        return "sport"
+    if code in ("dorm_honor", "dorm_contest_award"):
+        return "dorm"
+    if code in ("campus_culture_award", "campus_participation"):
+        return "campus_activity"
+    if code == "literary":
+        return "article"
+    return None

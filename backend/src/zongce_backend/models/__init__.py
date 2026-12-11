@@ -12,9 +12,12 @@ from .entities import (
     Publication,
     ReviewRecord,
     RuleVersion,
+    ScoreInputIssue,
     ScoreResult,
     User,
     UserRole,
+    YearClass,
+    year_class,
 )
 from .enums import (
     MORAL_SCORE_FIELDS,
@@ -45,9 +48,12 @@ __all__ = [
     "Role",
     "RuleVersion",
     "ScoreField",
+    "ScoreInputIssue",
     "ScoreResult",
     "User",
     "UserRole",
+    "YearClass",
     "YearStatus",
     "utcnow",
+    "year_class",
 ]

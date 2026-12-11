@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 
-import { type Schemas, unwrap } from '@/api/client'
+import { ApiError, type Schemas, unwrap } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useYearStore } from '@/stores/year'
 import { errorMessage } from '@/utils/errors'
@@ -20,10 +20,75 @@ const NEXT: Record<YearStatus, YearStatus[]> = {
   closed: [],
 }
 
+const props = defineProps<{ target?: { year: number; username: string } }>()
+const rosterHeading = ref<HTMLElement>()
+const closeIssues = ref<Schemas['ReadinessRow'][]>([])
+const closeYear = ref('')
+const showIssues = ref(false)
 const auth = useAuthStore()
 const years = useYearStore()
 const rules = ref<Schemas['RuleVersionOut'][]>([])
 const form = reactive({ name: '', rule_version_id: undefined as number | undefined })
+
+const roster = reactive({
+  year: undefined as number | undefined,
+  username: '',
+  className: '',
+  reason: '',
+})
+const originalClass = ref<string>()
+const lookup = ref('')
+function identity(): string {
+  return JSON.stringify([roster.year, roster.username])
+}
+async function lookupClass(): Promise<void> {
+  if (!roster.year || !roster.username) return
+  const key = identity()
+  lookup.value = ''
+  try {
+    const data = unwrap(
+      await auth.api.GET('/api/v1/years/{year_id}/classes/{username}', {
+        params: { path: { year_id: roster.year, username: roster.username } },
+      }),
+    )
+    if (identity() !== key) return
+    originalClass.value = data.class_name ?? ''
+    roster.className = originalClass.value
+    roster.reason = ''
+    lookup.value = key
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
+watch(
+  () => props.target,
+  async (target) => {
+    if (!target) return
+    roster.year = target.year
+    roster.username = target.username
+    await lookupClass()
+    await nextTick()
+    rosterHeading.value?.focus()
+  },
+  { immediate: true },
+)
+
+async function saveClass(): Promise<void> {
+  if (!roster.year || lookup.value !== identity()) return
+  const key = identity()
+  try {
+    const data = unwrap(
+      await auth.api.PUT('/api/v1/years/{year_id}/classes/{username}', {
+        params: { path: { year_id: roster.year, username: roster.username } },
+        body: { class_name: roster.className, reason: roster.reason },
+      }),
+    )
+    if (key === identity()) originalClass.value = data.class_name ?? ''
+    ElMessage.success('学年归属班级已保存')
+  } catch (e) {
+    ElMessage.error(errorMessage(e))
+  }
+}
 
 async function load(): Promise<void> {
   try {
@@ -67,7 +132,18 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
     ElMessage.success(`${year.name}：${YEAR_STATUS[status]}`)
     await years.load()
   } catch (e) {
-    ElMessage.error(errorMessage(e))
+    if (
+      status === 'closed' &&
+      e instanceof ApiError &&
+      e.status === 409 &&
+      Array.isArray(e.details)
+    ) {
+      closeYear.value = year.name
+      closeIssues.value = e.details
+      showIssues.value = true
+    } else {
+      ElMessage.error(errorMessage(e))
+    }
   }
 }
 </script>
@@ -112,11 +188,75 @@ async function move(year: Schemas['YearOut'], status: YearStatus): Promise<void>
       </el-table-column>
     </el-table>
 
+    <el-dialog v-model="showIssues" :title="`${closeYear} 学年尚不能关闭`" width="min(680px, 94vw)">
+      <p>请按下表补录或复核资料，完成核算后再次关闭学年。</p>
+      <el-table :data="closeIssues" max-height="420" size="small">
+        <el-table-column prop="student_username" label="学号" min-width="95" />
+        <el-table-column label="姓名" min-width="75">
+          <template #default="{ row }">{{ row.student_name || '待匹配原表行' }}</template>
+        </el-table-column>
+        <el-table-column prop="class_name" label="学年班级" min-width="90" />
+        <el-table-column label="待处理事项" min-width="175">
+          <template #default="{ row }">{{ row.issues.join('、') }}</template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
+    <h3 ref="rosterHeading" tabindex="-1">学年综测归属班级</h3>
+    <el-form inline class="toolbar" @submit.prevent="lookupClass">
+      <el-select
+        v-model="roster.year"
+        data-testid="roster-year"
+        aria-label="名册学年"
+        placeholder="选择学年"
+        style="width: 160px"
+      >
+        <el-option v-for="y in years.years" :key="y.id" :label="y.name" :value="y.id" />
+      </el-select>
+      <el-input
+        v-model.trim="roster.username"
+        aria-label="名册账号"
+        placeholder="学号或审核员账号"
+        style="width: 180px"
+      />
+      <el-button native-type="submit" :disabled="!roster.year || !roster.username"
+        >查询归属班级</el-button
+      >
+    </el-form>
+    <div v-if="lookup === identity()">
+      <p>本学年归属班级为 {{ originalClass || '待核定' }}</p>
+      <p v-if="years.years.find((y) => y.id === roster.year)?.status === 'closed'">
+        学年已结束。更正会更新历史成绩和导出的班级归属，已发布的公示保留原快照。
+      </p>
+      <el-form inline class="toolbar" @submit.prevent="saveClass">
+        <el-input
+          v-model.trim="roster.className"
+          aria-label="核定班级"
+          placeholder="核定班级"
+          maxlength="64"
+          style="width: 160px"
+        />
+        <el-input
+          v-model.trim="roster.reason"
+          aria-label="班级核定依据"
+          placeholder="核定依据（如学年名册及行号）"
+          maxlength="255"
+          style="width: 260px"
+        />
+        <el-button
+          native-type="submit"
+          type="primary"
+          :disabled="!roster.reason || !roster.className || originalClass === roster.className"
+          >保存学年班级</el-button
+        >
+      </el-form>
+    </div>
+
     <h3>规则版本</h3>
     <p class="muted">
-      导入 v2 后可在新建学年时选用。导入命令为
+      新建学年时，可选择按济大信息院字〔2020〕023号核算。先在服务器运行
       <code
-        >uv run zongce load-rules rules/ujn-v2.json --catalog
+        >uv run zongce load-rules rules/ujn-2020-023.json --catalog
         rules/ability-catalog-xxgc-2020.json</code
       >。
     </p>

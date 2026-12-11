@@ -1,5 +1,7 @@
 """学院成绩表导入与单项修改（每次分值变化都写审计日志）。"""
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from dataclasses import field as dc_field
@@ -20,11 +22,15 @@ from ..models import (
     ImportBatch,
     Role,
     ScoreField,
+    ScoreInputIssue,
     User,
+    year_class,
 )
 from ..schemas.scores import CollegeImportResult, CollegeRecordUpdate
 from ..tabular import read_sheets
-from .years import get_year, require_not_closed
+from .events import DOCUMENT
+from .readiness import LABELS
+from .years import get_year, require_not_closed, year_students
 
 # 表头关键词沿用 legacy importFieldDefs（CLAUDE.md §2.1），按最长匹配识别
 FIELD_KEYWORDS: dict[ScoreField, tuple[str, ...]] = {
@@ -47,6 +53,7 @@ FIELD_KEYWORDS: dict[ScoreField, tuple[str, ...]] = {
     ScoreField.POLITICAL: ("政治素养", "政治"),
     ScoreField.MORALITY: ("品德修养",),
     ScoreField.DISCIPLINE: ("纪律观念", "纪律"),
+    ScoreField.MORAL_DEDUCTION: ("思想品德附减分", "思想品德减分合计"),
     ScoreField.INTEGRITY: ("诚信评价", "诚信"),
 }
 STUDENT_COLUMN = "学号"
@@ -61,6 +68,8 @@ def normalize_label(label: str) -> str:
 
 def match_field(label: str) -> ScoreField | None:
     norm = normalize_label(label)
+    if "排名" in norm or norm.endswith("绩点和"):
+        return None
     best: ScoreField | None = None
     best_len = 0
     for field, keywords in FIELD_KEYWORDS.items():
@@ -74,6 +83,70 @@ def _describe(value: Decimal | None, ratings: list[str] | None) -> str | None:
     if ratings is not None:
         return "评议名单:" + ",".join(ratings)
     return None if value is None else format(value, "f")
+
+
+def _known_key(student_id: int, field: ScoreField) -> str:
+    return f"{student_id}.{field.value}"
+
+
+def _flag(
+    db: Session,
+    actor: User,
+    batch: ImportBatch,
+    key: str,
+    student_id: int | None,
+    class_name: str | None,
+    field: ScoreField | None,
+    kind: str,
+    message: str,
+    row: int,
+) -> None:
+    issue = db.scalar(
+        select(ScoreInputIssue).where(
+            ScoreInputIssue.year_id == batch.year_id, ScoreInputIssue.identity_key == key
+        )
+    )
+    if issue is None:
+        issue = ScoreInputIssue(year_id=batch.year_id, identity_key=key)
+        db.add(issue)
+    issue.resolved = False
+    issue.student_id, issue.class_name, issue.field = student_id, class_name, field
+    issue.kind, issue.message, issue.batch_id, issue.source_row = kind, message[:512], batch.id, row
+    db.flush()
+    audit.record(
+        db,
+        actor=actor,
+        action="score_input.flagged",
+        entity_type="score_input_issue",
+        entity_id=issue.id,
+        after=issue.message,
+        reason=f"导入批次 #{batch.id} 第 {row} 行",
+    )
+
+
+def _clear_issue(db: Session, actor: User, issue: ScoreInputIssue, reason: str) -> None:
+    if issue.resolved:
+        return
+    audit.record(
+        db,
+        actor=actor,
+        action="score_input.resolved",
+        entity_type="score_input_issue",
+        entity_id=issue.id,
+        before=f"批次 #{issue.batch_id} 第 {issue.source_row} 行 {issue.message}",
+        reason=reason,
+    )
+    issue.resolved = True
+    db.flush()
+
+
+def resolve_unmatched(db: Session, actor: User, year_id: int, issue_id: int, reason: str) -> None:
+    require_not_closed(get_year(db, year_id, for_write=True))
+    issue = db.get(ScoreInputIssue, issue_id)
+    if issue is None or issue.year_id != year_id or issue.kind != "unmatched":
+        raise NotFoundError("未找到待核对的名册行")
+    _clear_issue(db, actor, issue, reason)
+    db.commit()
 
 
 def _upsert(
@@ -95,6 +168,14 @@ def _upsert(
             CollegeRecord.field == field,
         )
     )
+    issue = db.scalar(
+        select(ScoreInputIssue).where(
+            ScoreInputIssue.year_id == year.id,
+            ScoreInputIssue.identity_key == _known_key(student.id, field),
+        )
+    )
+    if issue is not None:
+        _clear_issue(db, actor, issue, reason)
     before = None if record is None else _describe(record.value, record.ratings)
     after = _describe(value, ratings)
     if before == after:
@@ -123,18 +204,51 @@ class _Sheet:
     ignored: list[str] = dc_field(default_factory=list)
 
 
-def _sheet_columns(header: list[str]) -> _Sheet:
+def _sheet_columns(header: list[str], source: str = "", *, document: bool = False) -> _Sheet:
     def find(word: str) -> int | None:
         return next((i for i, h in enumerate(header) if word in h), None)
 
     sheet = _Sheet(find(STUDENT_COLUMN), find(CLASS_COLUMN), find(NAME_COLUMN))
     if sheet.student is None and (sheet.class_col is None or sheet.name_col is None):
         raise AppError("表头缺少“学号”列（没有学号时，需要“班级”和“姓名”两列）")
+    labels = [normalize_label(label) for label in header]
+    gpa_cols = [i for i, label in enumerate(labels) if match_field(label) is ScoreField.GPA]
+    course_words = ("通选课", "通识选修")
+    course_table = any(word in source for word in course_words)
+    if document and course_table:
+        weighted = [
+            i
+            for i, label in enumerate(labels)
+            if label in {"学分加权平均分", "通选课学分加权平均分"}
+        ]
+        if len(weighted) != 1:
+            raise AppError("通选课表须含唯一的学分加权平均分列，请另行导入学年平均学分绩点")
+        sheet.columns[weighted[0]] = ScoreField.ELECTIVE_AVERAGE
+        sheet.ignored = [
+            label
+            for i, label in enumerate(header)
+            if label and i not in (weighted[0], sheet.student, sheet.class_col, sheet.name_col)
+        ]
+        return sheet
+    if gpa_cols and course_table:
+        raise AppError("通选课成绩仅用于申报通选课能力分，请另行导入学年平均学分绩点")
+    ignored_gpa = {i for i in gpa_cols if any(word in labels[i] for word in course_words)}
+    gpa_cols = [i for i in gpa_cols if i not in ignored_gpa]
+    if len(gpa_cols) > 1:
+        annual = [i for i in gpa_cols if labels[i] in {"学年平均学分绩点", "学年GPA"}]
+        if len(annual) != 1:
+            raise AppError("表内有多个绩点列，请仅保留教务提供的学年平均学分绩点")
+        ignored_gpa.update(set(gpa_cols) - set(annual))
+    fitness_table = any(word in source for word in ("体测", "体质健康"))
     identity = {sheet.student, sheet.class_col, sheet.name_col}
     for col, label in enumerate(header):
         if col in identity or not label:
             continue
-        score_field = match_field(label)
+        score_field = None if col in ignored_gpa else match_field(label)
+        if document and labels[col] == "通选课学分加权平均分":
+            score_field = ScoreField.ELECTIVE_AVERAGE
+        if fitness_table and labels[col] == "总成绩":
+            score_field = ScoreField.FITNESS_TEST
         if score_field is None or score_field in sheet.columns.values():
             sheet.ignored.append(label)
         else:
@@ -145,23 +259,23 @@ def _sheet_columns(header: list[str]) -> _Sheet:
 class _Students:
     """导入时找学生：按学号，或按“班级 + 姓名”（志愿章汇总等没有学号的表）。"""
 
-    def __init__(self, db: Session) -> None:
+    def __init__(self, db: Session, year: AcademicYear) -> None:
         self.db = db
+        self.year = year
         self._by_class_name: dict[tuple[str | None, str], list[User]] | None = None
 
     def by_username(self, username: str) -> tuple[User | None, str]:
-        student = self.db.scalar(select(User).where(User.username == username))
-        if student is None or not student.has_role(Role.STUDENT):
-            return None, f"学号 {username or '（空）'} 不存在或不是学生"
+        student = self.db.scalar(year_students(self.year).where(User.username == username))
+        if student is None:
+            return None, f"学号 {username or '（空）'} 未匹配本学年学生"
         return student, ""
 
     def by_class_name(self, class_name: str, name: str) -> tuple[User | None, str]:
         if self._by_class_name is None:
             index: dict[tuple[str | None, str], list[User]] = {}
-            for user in self.db.scalars(select(User).where(User.is_active.is_(True))):
-                if user.has_role(Role.STUDENT):
-                    key = (class_key(user.class_name), user.name.replace(" ", ""))
-                    index.setdefault(key, []).append(user)
+            for user in self.db.scalars(year_students(self.year)):
+                key = (class_key(user.class_for_year(self.year.id)), user.name.replace(" ", ""))
+                index.setdefault(key, []).append(user)
             self._by_class_name = index
         found = self._by_class_name.get((class_key(class_name), name.replace(" ", "")), [])
         if len(found) == 1:
@@ -171,11 +285,21 @@ class _Students:
         return None, f"按班级和姓名找不到学生：{class_name or '（空班级）'} {name or '（空姓名）'}"
 
 
+@dataclass
+class _ImportValue:
+    student: User
+    value: Decimal | None
+    ratings: list[str] | None
+    locations: list[tuple[int, str]]
+    issue: tuple[str, str] | None = None
+    conflicted: bool = False
+
+
 def import_table(
     db: Session, actor: User, year_id: int, filename: str, data: bytes
 ) -> CollegeImportResult:
     """导入学院成绩表。Excel 的每个工作表分别识别表头（如按年级分表的志愿章汇总）。"""
-    year = get_year(db, year_id)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
     tables = [(name, rows) for name, rows in read_sheets(filename, data) if rows]
     if not tables:
@@ -184,7 +308,17 @@ def import_table(
     plans: list[tuple[str, list[list[str]], _Sheet]] = []
     for index, (name, rows) in enumerate(tables):
         try:
-            plans.append((name, rows, _sheet_columns(rows[0])))
+            plans.append(
+                (
+                    name,
+                    rows,
+                    _sheet_columns(
+                        rows[0],
+                        f"{filename} {name}",
+                        document=year.rule_version.rule_id == DOCUMENT,
+                    ),
+                )
+            )
         except AppError as exc:
             if index == 0:
                 raise
@@ -198,11 +332,21 @@ def import_table(
     db.add(batch)
     db.flush()
     reason = f"导入 {filename[-100:]}（批次 #{batch.id}）"
-    students = _Students(db)
+    students = _Students(db, year)
+    file_digest = hashlib.sha256(data).hexdigest()
+    previous_unmatched = {
+        i.identity_key: i
+        for i in db.scalars(
+            select(ScoreInputIssue).where(
+                ScoreInputIssue.year_id == year.id, ScoreInputIssue.kind == "unmatched"
+            )
+        )
+    }
     several = len(tables) > 1
     changed = unchanged = 0
     mapped: dict[str, str] = {}
     ignored: list[str] = []
+    pending: dict[tuple[int, ScoreField], _ImportValue] = {}
     for sheet_name, rows, plan in plans:
         prefix = f"[{sheet_name}] " if several else ""
         header = rows[0]
@@ -219,27 +363,106 @@ def import_table(
                 student, problem = students.by_class_name(
                     cell(row, plan.class_col), cell(row, plan.name_col)
                 )
+            source_key = hashlib.sha256(
+                json.dumps([file_digest, sheet_name, number, sorted(plan.columns.items())]).encode()
+            ).hexdigest()
             if student is None:
+                previous_row = previous_unmatched.get(source_key)
+                if previous_row is not None and previous_row.resolved:
+                    continue
+                if plan.columns:
+                    _flag(
+                        db,
+                        actor,
+                        batch,
+                        source_key,
+                        None,
+                        cell(row, plan.class_col)[:64] or None,
+                        None,
+                        "unmatched",
+                        prefix + problem,
+                        number,
+                    )
                 errors.append({"row": number, "message": prefix + problem})
                 continue
+            if source_key in previous_unmatched:
+                _clear_issue(db, actor, previous_unmatched[source_key], f"{reason}，已匹配名册")
             for col, score_field in plan.columns.items():
                 text = cell(row, col)
-                if not text:
-                    continue
+                issue: tuple[str, str] | None = None
                 numbers = extract_numbers(text)
-                if not numbers:
-                    errors.append(
-                        {"row": number, "message": f"{prefix}“{header[col]}”无法识别数值"}
+                value, ratings = None, None
+                if not text:
+                    if score_field in (ScoreField.QUALITY_DIRECT, ScoreField.MORAL_DEDUCTION):
+                        continue
+                    issue = ("missing", f"{LABELS[score_field]} 缺失")
+                elif score_field is ScoreField.FITNESS_TEST and "免测" in text:
+                    issue = ("exempt", "体测免测，需核实计分依据")
+                elif (
+                    not numbers
+                    or any(word in text for word in ("待核", "待复核", "待定"))
+                    or (len(numbers) > 1 and score_field not in MORAL_SCORE_FIELDS)
+                ):
+                    issue = ("review", f"{LABELS[score_field]}待复核")
+                elif score_field is ScoreField.ELECTIVE_AVERAGE and (
+                    not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text) or not 0 <= Decimal(text) <= 100
+                ):
+                    issue = ("review", "通选课学分加权平均分须为 0 至 100 的数值")
+                elif score_field is ScoreField.MORAL_DEDUCTION and not re.fullmatch(
+                    r"[0-9]+(?:\.[0-9]+)?", text
+                ):
+                    issue = ("review", "附减分合计须为非负数值")
+                elif score_field in MORAL_SCORE_FIELDS and len(numbers) >= 2:
+                    ratings = [format(n, "f") for n in numbers]
+                else:
+                    value = numbers[0]
+                if issue:
+                    message = (
+                        f"“{header[col]}”无法识别数值"
+                        if not numbers and text and issue[0] == "review"
+                        else issue[1]
                     )
-                    continue
-                if score_field in MORAL_SCORE_FIELDS and len(numbers) >= 2:
-                    value, ratings = None, [format(n, "f") for n in numbers]
+                    errors.append({"row": number, "message": prefix + message})
+                key = (student.id, score_field)
+                label = f"{prefix}“{header[col]}”"
+                previous = pending.get(key)
+                if previous is None:
+                    pending[key] = _ImportValue(student, value, ratings, [(number, label)], issue)
                 else:
-                    value, ratings = numbers[0], None
-                if _upsert(db, actor, year, student, score_field, value, ratings, reason, batch.id):
-                    changed += 1
-                else:
-                    unchanged += 1
+                    previous.locations.append((number, label))
+                    if (previous.value, previous.ratings, previous.issue) != (
+                        value,
+                        ratings,
+                        issue,
+                    ):
+                        previous.conflicted = True
+    for (_, field), entry in pending.items():
+        if entry.conflicted:
+            errors.extend(
+                {"row": row, "message": f"{label}重复且取值冲突，未写入"}
+                for row, label in entry.locations
+            )
+            entry.issue = ("review", f"{LABELS[field]}来源数据冲突，待复核")
+        if entry.issue:
+            _flag(
+                db,
+                actor,
+                batch,
+                _known_key(entry.student.id, field),
+                entry.student.id,
+                entry.student.class_for_year(year_id),
+                field,
+                *entry.issue,
+                entry.locations[0][0],
+            )
+            continue
+        unchanged += len(entry.locations) - 1
+        if _upsert(
+            db, actor, year, entry.student, field, entry.value, entry.ratings, reason, batch.id
+        ):
+            changed += 1
+        else:
+            unchanged += 1
     total_rows = sum(len(rows) - 1 for _, rows in tables)
     batch.row_count = total_rows
     db.commit()
@@ -258,14 +481,20 @@ def update_record(
     db: Session, actor: User, year_id: int, username: str, field: ScoreField,
     change: CollegeRecordUpdate,
 ) -> CollegeRecord:  # fmt: skip
-    year = get_year(db, year_id)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
-    student = db.scalar(select(User).where(User.username == username))
+    student = db.scalar(year_students(year).where(User.username == username))
     if student is None:
         raise NotFoundError("学生不存在")
     if change.ratings is not None and field not in MORAL_SCORE_FIELDS:
         raise AppError("只有思想品德四项可以录入评议名单")
     value = None if change.value is None else Decimal(change.value)
+    if field is ScoreField.MORAL_DEDUCTION and value is not None and value < 0:
+        raise AppError("附减分合计须为非负数值")
+    if field is ScoreField.ELECTIVE_AVERAGE and (
+        year.rule_version.rule_id != DOCUMENT or value is None or not 0 <= value <= 100
+    ):
+        raise AppError("请在 023 号规则学年录入 0 至 100 的通选课学分加权平均分")
     _upsert(db, actor, year, student, field, value, change.ratings, change.reason, None)
     db.commit()
     record = db.scalar(
@@ -290,8 +519,8 @@ def list_records(
         .order_by(User.username, CollegeRecord.field)
     )
     if not user.has_role(Role.COLLEGE_ADMIN):
-        if user.has_role(Role.CLASS_REVIEWER) and user.class_name is not None:
-            query = query.where(User.class_name == user.class_name)
+        if user.has_role(Role.CLASS_REVIEWER) and (own := user.class_for_year(year_id)) is not None:
+            query = query.where(year_class(year_id, User.id) == own)
         else:
             query = query.where(User.id == user.id)
     if username:

@@ -7,14 +7,21 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    Connection,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    event,
+    false,
+    insert,
+    literal,
+    select,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import InstrumentedAttribute, Mapped, Mapper, mapped_column, relationship
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from .base import Base, DecimalText, TimestampMixin, enum_column, utcnow
 from .enums import AppealStatus, DeclarationStatus, ReviewAction, Role, ScoreField, YearStatus
@@ -38,6 +45,11 @@ class User(TimestampMixin, Base):
     role_rows: Mapped[list["UserRole"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", lazy="selectin"
     )
+
+    year_classes: Mapped[list["YearClass"]] = relationship(lazy="selectin")
+
+    def class_for_year(self, year_id: int) -> str | None:
+        return next((r.class_name for r in self.year_classes if r.year_id == year_id), None)
 
     @property
     def roles(self) -> frozenset[Role]:
@@ -84,6 +96,46 @@ class AcademicYear(TimestampMixin, Base):
 
     rule_version: Mapped[RuleVersion] = relationship(lazy="joined")
 
+    @property
+    def rule_code(self) -> str:
+        return self.rule_version.rule_id
+
+
+class YearClass(Base):
+    """学年综测归属班级，班级审核员同样按学年记录归属。"""
+
+    __tablename__ = "year_classes"
+    year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    class_name: Mapped[str | None] = mapped_column(String(64), index=True)
+
+    archived_student: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+def year_class(
+    year_id: int | InstrumentedAttribute[int], user_id: int | InstrumentedAttribute[int]
+) -> ScalarSelect[str | None]:
+    return (
+        select(YearClass.class_name)
+        .where(YearClass.year_id == year_id, YearClass.user_id == user_id)
+        .correlate_except(YearClass)
+        .scalar_subquery()
+    )
+
+
+@event.listens_for(AcademicYear, "after_insert")
+def _initial_classes(mapper: Mapper[AcademicYear], conn: Connection, year: AcademicYear) -> None:
+    rows = select(literal(year.id), User.id, User.class_name)
+    conn.execute(insert(YearClass).from_select(["year_id", "user_id", "class_name"], rows))
+
+
+@event.listens_for(User, "after_insert")
+def _enroll_new_account(mapper: Mapper[User], conn: Connection, user: User) -> None:
+    rows = select(AcademicYear.id, literal(user.id), literal(user.class_name)).where(
+        AcademicYear.status != YearStatus.CLOSED
+    )
+    conn.execute(insert(YearClass).from_select(["year_id", "user_id", "class_name"], rows))
+
 
 class Declaration(TimestampMixin, Base):
     """能力分申报条目（细则附件 2 第二条）。"""
@@ -95,6 +147,8 @@ class Declaration(TimestampMixin, Base):
     student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     catalog_code: Mapped[str] = mapped_column(String(64))
     option_code: Mapped[str | None] = mapped_column(String(64))
+    event_key: Mapped[str | None] = mapped_column(String(100))
+    work_key: Mapped[str | None] = mapped_column(String(100))
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     team_size: Mapped[int | None] = mapped_column(Integer)
@@ -160,6 +214,34 @@ class ImportBatch(TimestampMixin, Base):
     filename: Mapped[str] = mapped_column(String(255))
     row_count: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+
+class DeductionRegister(Base):
+    __tablename__ = "deduction_registers"
+
+    year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    entries: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+
+
+class ScoreInputIssue(Base):
+    """尚未解决的成绩表问题。同一学年、学生及字段重复导入只保留一个待办。"""
+
+    __tablename__ = "score_input_issues"
+    __table_args__ = (UniqueConstraint("year_id", "identity_key"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    year_id: Mapped[int] = mapped_column(ForeignKey("academic_years.id"), index=True)
+    identity_key: Mapped[str] = mapped_column(String(64))
+    resolved: Mapped[bool] = mapped_column(Boolean, default=False)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    class_name: Mapped[str | None] = mapped_column(String(64))
+    field: Mapped[str | None] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(16))
+    message: Mapped[str] = mapped_column(String(512))
+    batch_id: Mapped[int] = mapped_column(ForeignKey("import_batches.id"))
+    source_row: Mapped[int] = mapped_column(Integer)
 
 
 class CollegeRecord(TimestampMixin, Base):
@@ -238,6 +320,8 @@ class Appeal(TimestampMixin, Base):
     handled_at: Mapped[datetime | None] = mapped_column(DateTime())
 
     student: Mapped[User] = relationship(foreign_keys=[student_id], lazy="joined")
+
+    publication: Mapped[Publication] = relationship(lazy="joined")
 
 
 class AuditLog(Base):

@@ -129,7 +129,13 @@ def _declare(
     if plan.outcome == "submitted":
         return "submitted"
     request = ReviewRequest.model_validate(
-        {"action": plan.outcome, "score": plan.score, "reason": plan.reason}
+        {
+            "action": plan.outcome,
+            "score": plan.score,
+            "reason": plan.reason,
+            "event_key": f"演示事项-{d.id}",
+            "work_key": f"演示作品-{d.id}",
+        }
     )
     return declarations.review(db, reviewer, d.id, request).status.value
 
@@ -179,6 +185,8 @@ def seed_demo(
     for c in range(1, classes + 1):
         reviewer = _user(db, student_id(c, 1))
         for plan in PLANS:
+            if c == 1 and plan.outcome == "submitted":
+                continue
             status = _declare(
                 db, settings, storage, year.id, plan, _user(db, student_id(c, plan.seat)), reviewer
             )
@@ -191,6 +199,19 @@ def seed_demo(
     publication = publications.create(
         db, admin, year.id, PublicationCreate(class_name=first_class), settings
     )
+    # 固定公示快照之后再加入待审核材料，演示补审期间的实时排名保护。
+    for plan in PLANS:
+        if plan.outcome == "submitted":
+            status = _declare(
+                db,
+                settings,
+                storage,
+                year.id,
+                plan,
+                _user(db, student_id(1, plan.seat)),
+                _user(db, student_id(1, 1)),
+            )
+            counts[status] = counts.get(status, 0) + 1
     appellant = _user(db, student_id(1, 6))
     publications.create_appeal(
         db, appellant, publication.id, "通选课附加分被驳回，已补充盖章成绩单，请复核。"

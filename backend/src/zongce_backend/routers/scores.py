@@ -3,9 +3,12 @@
 from urllib.parse import quote
 
 from fastapi import APIRouter, Response, UploadFile
+from sqlalchemy import func
 
+from ..db import begin_score_snapshot
 from ..deps import AdminUser, AppSettings, CurrentUser, DbSession, ReviewerUser
-from ..models import ScoreField
+from ..models import Role, ScoreField
+from ..schemas.events import DeductionEntry, DeductionRegister, DeductionUpdate
 from ..schemas.scores import (
     CollegeImportResult,
     CollegeRecordOut,
@@ -14,11 +17,13 @@ from ..schemas.scores import (
     ComputeResult,
     PreviewRequest,
     RankRow,
+    ReadinessRow,
+    ResolveImportIssue,
     ScoreOut,
     StoredScoreOut,
 )
-from ..services import college, ranking, scoring
-from ..services.years import get_year
+from ..services import college, events, ranking, readiness, school_export, scoring
+from ..services.years import get_year, unassigned_students
 from .users import read_upload
 
 router = APIRouter(tags=["成绩与核算"])
@@ -90,19 +95,32 @@ def compute(year_id: int, body: ComputeRequest, admin: AdminUser, db: DbSession)
 def scores(
     year_id: int, user: CurrentUser, db: DbSession, class_name: str | None = None
 ) -> list[StoredScoreOut]:
+    begin_score_snapshot(db)
     results = scoring.stored_scores(db, user, year_id, class_name)
-    rows = {r.username: r for r in ranking.rank(results)}
+    admin = user.has_role(Role.COLLEGE_ADMIN)
+    reviewer = user.has_role(Role.CLASS_REVIEWER) and user.class_for_year(year_id) is not None
+    year = get_year(db, year_id)
+    checks = readiness.check(
+        db,
+        year,
+        class_name if admin else user.class_for_year(year_id),
+        student_id=None if admin or reviewer else user.id,
+    )
+    issues = {c.student_username: c.issues for c in checks if c.student_username is not None}
+    rows = {r.username: r for r in ranking.rank(results, year)}
     return [
         StoredScoreOut(
+            issues=issues.get(r.student.username, []),
             student_username=r.student.username,
             student_name=r.student.name,
-            class_name=r.student.class_name,
+            class_name=r.student.class_for_year(year_id),
             final_score=rows[r.student.username].final_score,
             gpa=rows[r.student.username].gpa,
             quality_total=rows[r.student.username].quality_total,
             moral_total=rows[r.student.username].moral_total,
             competence_total=rows[r.student.username].competence_total,
             ability_total=rows[r.student.username].ability_total,
+            ability_approved_total=rows[r.student.username].ability_approved_total,
             rule_version_id=r.rule_version_id,
             computed_at=r.computed_at,
             detail=r.detail,
@@ -111,12 +129,119 @@ def scores(
     ]
 
 
+@router.get(
+    "/years/{year_id}/scores/readiness",
+    response_model=list[ReadinessRow],
+    summary="核算缺项与导入待办",
+)
+def score_readiness(
+    year_id: int, user: ReviewerUser, db: DbSession, class_name: str | None = None
+) -> list[ReadinessRow]:
+    scoring.require_class_access(user, year_id, class_name)
+    admin = user.has_role(Role.COLLEGE_ADMIN)
+    return readiness.check(
+        db,
+        get_year(db, year_id),
+        class_name if admin else user.class_for_year(year_id),
+        show_unmatched=admin,
+    )
+
+
+@router.post(
+    "/years/{year_id}/college-data/unmatched/{issue_id}/resolve",
+    status_code=204,
+    summary="记录未匹配行的复核结论",
+)
+def resolve_unmatched(
+    year_id: int, issue_id: int, body: ResolveImportIssue, admin: AdminUser, db: DbSession
+) -> None:
+    college.resolve_unmatched(db, admin, year_id, issue_id, body.reason)
+
+
+@router.get("/scores/deduction-kinds")
+def deduction_kinds(_: AdminUser) -> dict[str, tuple[str, str | None]]:
+    return events.DEDUCTIONS
+
+
+@router.get("/years/{year_id}/deductions/{username}")
+def get_deductions(year_id: int, username: str, _: AdminUser, db: DbSession) -> DeductionRegister:
+    _, register = events.student_register(db, year_id, username)
+    return DeductionRegister(
+        revision=register.revision if register else 0,
+        entries=[DeductionEntry.model_validate(e) for e in register.entries] if register else [],
+    )
+
+
+@router.put("/years/{year_id}/deductions/{username}", status_code=204)
+def save_deductions(
+    year_id: int, username: str, body: DeductionUpdate, admin: AdminUser, db: DbSession
+) -> None:
+    events.save_register(db, admin, year_id, username, body)
+
+
+@router.post(
+    "/years/{year_id}/school-export",
+    summary="按学校附件 3 导出班级报送表",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {"application/vnd.ms-excel": {}},
+            "headers": {
+                "X-Unassigned-Students": {
+                    "description": "该次导出时全学年未归班学生人数",
+                    "schema": {"type": "integer"},
+                }
+            },
+        }
+    },
+)
+def export_school(
+    year_id: int,
+    class_name: str,
+    template: UploadFile,
+    grades: UploadFile,
+    admin: AdminUser,
+    db: DbSession,
+    settings: AppSettings,
+) -> Response:
+    begin_score_snapshot(db)
+    year = get_year(db, year_id)
+    data, warnings = school_export.export(
+        db,
+        admin,
+        year,
+        class_name,
+        read_upload(template, settings.max_upload_bytes),
+        grades.filename or "",
+        read_upload(grades, settings.max_upload_bytes),
+    )
+    filename = quote(f"{year.name}-{class_name}-附件3.xls", safe="")
+    return Response(
+        data,
+        media_type="application/vnd.ms-excel",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "X-School-Range-Warnings": str(warnings),
+            "X-Unassigned-Students": str(
+                db.scalar(unassigned_students(year).with_only_columns(func.count()))
+            ),
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 def _ranking(
     year_id: int, user: CurrentUser, db: DbSession, class_name: str | None
 ) -> list[RankRow]:
-    scoring.require_class_access(user, class_name)
+    scoring.require_class_access(user, year_id, class_name)
+    year = get_year(db, year_id)
+    readiness.require_ready(
+        db,
+        year,
+        class_name if user.has_role(Role.COLLEGE_ADMIN) else user.class_for_year(year_id),
+    )
     results = scoring.stored_scores(db, user, year_id, class_name)
-    return ranking.rank(results)
+    return ranking.rank(results, year)
 
 
 @router.get("/years/{year_id}/rankings", response_model=list[RankRow], summary="班级排名")

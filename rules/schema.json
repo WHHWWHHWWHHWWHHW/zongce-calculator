@@ -13,15 +13,28 @@
     "title": { "type": "string", "minLength": 1 },
     "description": { "type": "string" },
     "baseline": {
-      "description": "本规则版本对拍所依据的 legacy 基准",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["file", "release", "commit"],
-      "properties": {
-        "file": { "type": "string", "minLength": 1 },
-        "release": { "type": "string", "minLength": 1 },
-        "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
-      }
+      "oneOf": [
+        {
+          "description": "历史规则的 HTML 对拍基准",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "release", "commit"],
+          "properties": {
+            "file": { "type": "string", "minLength": 1 },
+            "release": { "type": "string", "minLength": 1 },
+            "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["document", "title"],
+          "properties": {
+            "document": { "type": "string", "minLength": 1 },
+            "title": { "type": "string", "minLength": 1 }
+          }
+        }
+      ]
     },
     "final": { "$ref": "#/$defs/finalRule" },
     "academic": { "$ref": "#/$defs/academicRule" },

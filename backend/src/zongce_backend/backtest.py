@@ -16,6 +16,7 @@
 
 import csv
 import io
+import re
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
@@ -203,6 +204,10 @@ def _row_input(row: list[str], cols: _Columns) -> tuple[ScoreInput, bool]:
             continue
         if input_field is ScoreField.QUALITY_DIRECT and text in WAIVED_WORDS:
             values[input_field.value], waived = Decimal(0), True
+        elif input_field is ScoreField.MORAL_DEDUCTION:
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text):
+                raise AppError("附减分合计须为非负数值")
+            values[input_field.value] = Decimal(text)
         elif input_field in MORAL_SCORE_FIELDS:
             values[input_field.value] = _moral(text)
         else:
@@ -259,7 +264,11 @@ def parse_table(
         if not official:
             skipped["没有可识别的官方结果"] += 1
             continue
-        score_input, waived = _row_input(row, cols)
+        try:
+            score_input, waived = _row_input(row, cols)
+        except AppError as exc:
+            skipped[exc.message] += 1
+            continue
         parsed.append(BacktestRow(number, student, score_input, official, waived))
     skeleton = BacktestResult(
         rows=len(rows) - 1,

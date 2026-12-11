@@ -82,6 +82,7 @@ def test_volunteer_badges_by_class_and_name(client: TestClient, world: World, db
     messages = [e["message"] for e in body["errors"]]
     assert messages == [
         "[说明] 表头缺少“学号”列（没有学号时，需要“班级”和“姓名”两列），已跳过该工作表",
+        "[2025级] 公益劳动 缺失",
         "[2025级] 按班级和姓名找不到学生：测试A班 查无此人",
         "[2025级] 测试C班 有 2 名同名学生 同名，请改用学号",
     ]

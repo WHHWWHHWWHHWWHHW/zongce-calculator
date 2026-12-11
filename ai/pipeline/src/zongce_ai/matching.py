@@ -7,6 +7,7 @@
 - info（仅提示）：名单上有但学生没有申报，或名单重复。
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from decimal import Decimal
 from enum import StrEnum
@@ -59,6 +60,7 @@ class Suggestion(_Model):
     route: Route
     confidence: Decimal
     declaration_id: int | None = None
+    source_class: str | None = None
     form_option: str | None = None
     declared_option: str | None = None
     reasons: tuple[str, ...] = ()
@@ -82,6 +84,7 @@ def match(
     students: Sequence[StudentRef],
     *,
     threshold: Decimal = DEFAULT_THRESHOLD,
+    verify_projects: bool = False,
 ) -> MatchReport:
     """declarations 只应包含同一学年、同一申报项目、状态为“已提交”的申报。"""
     accounts = {s.student_id: s for s in students}
@@ -92,6 +95,7 @@ def match(
     seen: set[tuple[str, str | None, str]] = set()
     suggestions: list[Suggestion] = []
 
+    appearances = Counter((r.student_id, r.group) for r in records if r.by_name and verify_projects)
     for record in records:
 
         def suggest(
@@ -103,6 +107,7 @@ def match(
         ) -> Suggestion:
             return Suggestion(
                 row=record.row,
+                source_class=record.source_class,
                 student_id=record.student_id,
                 status=status,
                 route=route,
@@ -110,11 +115,12 @@ def match(
                 declaration_id=None if declaration is None else declaration.id,
                 form_option=record.option_code,
                 declared_option=None if declaration is None else declaration.option_code,
-                reasons=reasons,
+                reasons=(*reasons, record.project_note) if record.project_note else reasons,
             )
 
         key = (record.student_id, record.option_code, record.group)
-        if key in seen:
+        repeated = record.by_name and appearances[record.student_id, record.group] > 1
+        if key in seen and not repeated:
             suggestions.append(suggest(MatchStatus.DUPLICATE, Route.INFO, ("名单中重复出现",)))
             continue
         seen.add(key)
@@ -123,9 +129,19 @@ def match(
             reasons = record.issues if record.by_name else ("学号不存在或不是学生", *record.issues)
             suggestions.append(suggest(MatchStatus.UNKNOWN_STUDENT, Route.MANUAL, reasons))
             continue
+        if repeated:
+            reasons = (
+                *record.issues,
+                record.option_text,
+                "同一学生在此活动出现多次，请按原件核实具体项目与申报",
+            )
+            suggestions.append(
+                suggest(MatchStatus.UNCERTAIN, Route.MANUAL, tuple(filter(None, reasons)))
+            )
+            continue
         candidates = [d for d in pending.get(record.student_id, []) if d.id not in used]
         if not candidates:
-            reasons = ("学生没有申报这一项目（或已审核）",)
+            reasons = (*record.issues, "学生没有申报这一项目（或已审核）")
             suggestions.append(suggest(MatchStatus.NOT_DECLARED, Route.INFO, reasons))
             continue
         same = next((d for d in candidates if d.option_code == record.option_code), None)
@@ -143,7 +159,11 @@ def match(
             status = MatchStatus.CONSISTENT
         if status is MatchStatus.CONSISTENT and record.confidence < threshold:
             notes.append(f"置信度 {record.confidence} 低于阈值 {threshold}")
-        fast = status is MatchStatus.CONSISTENT and record.confidence >= threshold
+        fast = (
+            status is MatchStatus.CONSISTENT
+            and record.confidence >= threshold
+            and not record.name_only
+        )
         used.add(declaration.id)
         route = Route.FAST_TRACK if fast else Route.MANUAL
         suggestions.append(suggest(status, route, tuple(notes), declaration))

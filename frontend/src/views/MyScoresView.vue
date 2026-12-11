@@ -19,6 +19,24 @@ const loading = ref(false)
 
 const items = computed(() => (score.value?.detail.items as ScoreItem[] | undefined) ?? [])
 
+type AwardRow = {
+  id: number
+  score: string
+  event_key?: string
+  work_key?: string
+  review_issue?: string
+  superseded_by?: number[]
+}
+const awards = computed(
+  () =>
+    (score.value?.detail.ability as { declarations?: AwardRow[] } | undefined)?.declarations ?? [],
+)
+const deductions = computed(
+  () =>
+    (score.value?.detail.deductions as
+      | { incident: string; label: string; source: string; counted: string; points: string }[]
+      | undefined) ?? [],
+)
 async function load(): Promise<void> {
   score.value = null
   if (years.selectedId === null) return
@@ -49,8 +67,15 @@ watch(() => years.selectedId, load, { immediate: true })
     </div>
     <el-empty v-if="!score && !loading" description="学院尚未核算本学年成绩" />
     <template v-if="score">
+      <el-alert
+        v-if="score.issues.length"
+        type="warning"
+        :closable="false"
+        title="当前成绩为预估"
+        :description="score.issues.join('、')"
+      />
       <el-descriptions :column="2" border class="summary">
-        <el-descriptions-item label="综合测评成绩">
+        <el-descriptions-item :label="score.issues.length ? '预估综合测评成绩' : '综合测评成绩'">
           <strong class="score final" data-testid="my-final">{{ score.final_score }}</strong>
         </el-descriptions-item>
         <el-descriptions-item label="学业水平（GPA）">{{ score.gpa }}</el-descriptions-item>
@@ -61,11 +86,42 @@ watch(() => years.selectedId, load, { immediate: true })
         <el-descriptions-item label="综合能力表现">
           {{ scoreText(score.competence_total) }}
         </el-descriptions-item>
-        <el-descriptions-item label="其中能力分">{{ score.ability_total }}</el-descriptions-item>
+        <el-descriptions-item label="能力分审核合计">{{
+          scoreText(score.ability_approved_total)
+        }}</el-descriptions-item>
+        <el-descriptions-item label="能力分实际计入"
+          >{{ score.ability_total
+          }}<span v-if="score.competence_total === null"
+            >（已直接录入净分）</span
+          ></el-descriptions-item
+        >
       </el-descriptions>
       <p class="muted">核算时间：{{ formatTime(score.computed_at) }}</p>
       <h3>计分明细</h3>
       <ScoreItems :items="items" :names="names" />
+      <template v-if="awards.length"
+        ><h3>能力分审核明细</h3>
+        <ul>
+          <li v-for="row in awards" :key="row.id">
+            申报 #{{ row.id }} · 审核 {{ row.score }} 分
+            <span v-if="row.event_key"> · {{ row.event_key }}</span
+            ><span v-if="row.work_key"> · {{ row.work_key }}</span>
+            <span v-if="row.review_issue"> · 暂缓计入：{{ row.review_issue }}</span>
+            <span v-if="row.superseded_by">
+              · 重复项目，取申报 #{{ row.superseded_by.join('、#') }}</span
+            >
+          </li>
+        </ul></template
+      >
+      <template v-if="deductions.length"
+        ><h3>附减分台账（封顶前）</h3>
+        <ul>
+          <li v-for="row in deductions" :key="row.incident + row.label">
+            {{ row.incident }} · {{ row.label }} · {{ row.source }} · 核定 {{ row.points }}，计入
+            {{ row.counted }}
+          </li>
+        </ul>
+      </template>
     </template>
   </div>
 </template>
