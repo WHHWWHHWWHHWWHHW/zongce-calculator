@@ -584,6 +584,110 @@ def test_close_lists_unmatched_rows_stale_scores_and_invalid_report_counts(
     assert client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"}).is_success
 
 
+@pytest.mark.parametrize("already_computed", [True, False], ids=["saved-score", "first-compute"])
+def test_disabled_year_student_can_be_corrected_and_reported(
+    client: TestClient, world: World, document_year: str, db: Session, already_computed: bool
+) -> None:
+    root = document_year
+    accounts = ["TEST0001", "TEST0002", "TEST0003", "TEST0101"]
+    target = accounts[-1]
+    query = {"class_name": "测试B班"}
+
+    def imported(rows: list[list[object]]) -> dict[str, Any]:
+        response = client.post(
+            f"{root}/college-data/import",
+            headers=world.admin,
+            files=upload("学年合成.xlsx", xlsx(rows)),
+        )
+        assert response.is_success
+        return dict(response.json())
+
+    def compute(body: dict[str, str]) -> int:
+        response = client.post(f"{root}/scores/compute", headers=world.admin, json=body)
+        assert response.is_success
+        return int(response.json()["computed"])
+
+    def report() -> list[object]:
+        response = client.post(
+            f"{root}/school-export",
+            headers=world.admin,
+            params=query,
+            files={
+                "template": ("附件3.xls", _school_template()),
+                "grades": ("等级.csv", f"学号,体质测试总评等级\n{target},及格".encode()),
+            },
+        )
+        assert response.is_success
+        sheet = xlrd.open_workbook(file_contents=response.content).sheets()[0]
+        assert sheet.nrows == 2
+        return list(sheet.row_values(1))
+
+    inputs: list[list[object]] = [
+        ["学号", "学年平均学分绩点", "综合素质总分", "体测", "公益劳动"],
+        *[[name, 3, 80, 75, 0] for name in accounts],
+    ]
+    assert not imported(inputs)["errors"]
+    assert compute({"class_name": "测试A班"}) == 3
+    if already_computed:
+        assert compute(query) == 1
+    users = client.get(f"{API}/users", headers=world.admin).json()
+    uid = next(u["id"] for u in users if u["username"] == target)
+    other = next(u["id"] for u in users if u["username"] == accounts[1])
+    assert client.patch(
+        f"{API}/users/{other}", headers=world.admin, json={"name": f"测试{target}"}
+    ).is_success
+    outsider = make_user(db, "NOYEAR01", Role.STUDENT, class_name="测试B班")
+    for user_id in (uid, outsider.id):
+        assert client.patch(
+            f"{API}/users/{user_id}",
+            headers=world.admin,
+            json={"is_active": False, "roles": ["class_reviewer"]},
+        ).is_success
+    assert client.patch(
+        f"{root}/status", headers=world.admin, json={"status": "reviewing"}
+    ).is_success
+    assert client.get(f"{root}/scores", headers=world.s3).status_code == 401
+    if already_computed:
+        assert report()[1] == target
+    fix = {"value": "4", "reason": "核对学年原件"}
+    assert client.put(f"{root}/college-data/{target}/gpa", headers=world.admin, json=fix).is_success
+    assert (
+        client.put(f"{root}/college-data/NOYEAR01/gpa", headers=world.admin, json=fix).status_code
+        == 404
+    )
+    assert not imported([["学号", "体测"], [target, 76]])["errors"]
+    assert not imported([["班级", "姓名", "公益劳动"], ["测试B班", f"测试{target}", 2]])["errors"]
+    held = client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"})
+    assert held.status_code == 409
+    assert [row["student_username"] for row in held.json()["error"]["details"]] == [target]
+    assert compute(query) == 1
+    assert client.get(f"{root}/deductions/{target}", headers=world.admin).is_success
+    published = client.post(f"{root}/publications", headers=world.admin, json=query)
+    assert published.is_success
+    assert [row["username"] for row in published.json()["rows"]] == [target]
+    before = report()
+    assert (before[1], before[4], before[7], before[8]) == (target, 3, 76, 2)
+    assert client.patch(f"{root}/status", headers=world.admin, json={"status": "closed"}).is_success
+    assert report() == before
+    next_year = client.post(
+        f"{API}/years",
+        headers=world.admin,
+        json={"name": "2026-2027", "rule_version_id": world.rule_version_id},
+    )
+    other_root = f"{API}/years/{next_year.json()['id']}"
+    assert (
+        client.put(
+            f"{other_root}/college-data/{target}/gpa", headers=world.admin, json=fix
+        ).status_code
+        == 404
+    )
+    assert (
+        client.put(f"{root}/college-data/{target}/gpa", headers=world.admin, json=fix).status_code
+        == 400
+    )
+    assert client.get(f"{root}/scores", headers=world.s3).status_code == 401
+
+
 def test_deduction_invalid_or_duplicate() -> None:
     cases: list[list[tuple[str, str, str | None]]] = [
         [("A", "warning", "7")],

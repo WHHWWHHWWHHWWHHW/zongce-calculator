@@ -5,7 +5,7 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,13 +13,13 @@ from .. import audit
 from ..catalog import identity_scope
 from ..db import begin_score_snapshot
 from ..errors import AppError, ConflictError, NotFoundError
-from ..models import AcademicYear, Declaration, Role, ScoreField, User
+from ..models import AcademicYear, Declaration, ScoreField, User
 from ..models.entities import DeductionRegister
 from ..schemas.declarations import AwardFacts
 from ..schemas.events import DeductionEntry, DeductionUpdate
 from . import ability_review
 from .rules import catalog_of
-from .years import get_year, require_not_closed
+from .years import get_year, require_not_closed, year_students
 
 DOCUMENT = "ujn-2020-023"
 # (label, fixed deduction), or None for a decision in the original notice.
@@ -92,9 +92,9 @@ def student_register(
     year = get_year(db, year_id)
     if year.rule_version.rule_id != DOCUMENT:
         raise AppError("该学年未绑定 023 号文件规则")
-    student = db.scalar(select(User).where(User.username == username))
-    if student is None or not student.is_active or not student.has_role(Role.STUDENT):
-        raise NotFoundError("学号未匹配在籍学生")
+    student = db.scalar(year_students(year).where(User.username == username))
+    if student is None:
+        raise NotFoundError("学号未匹配本学年学生")
     return student, db.get(DeductionRegister, (year_id, student.id))
 
 

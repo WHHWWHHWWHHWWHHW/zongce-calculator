@@ -40,7 +40,7 @@ from ..schemas.scores import MoralInput, PreviewRequest
 from . import events
 from .readiness import input_text
 from .rules import catalog_of, get_rule_version, ruleset_of
-from .years import get_year, require_not_closed, roster_filter
+from .years import get_year, require_not_closed, roster_filter, year_students
 
 
 def _dec(value: str | None) -> Decimal | None:
@@ -224,17 +224,12 @@ def _items(result: EngineResult) -> list[dict[str, Any]]:
 def compute_year(
     db: Session, actor: User, year_id: int, class_name: str | None, reason: str
 ) -> tuple[int, int]:
-    """核算一个学年（可限定班级）全部在籍学生，返回 (核算人数, 综测成绩变化人数)。"""
+    """核算一个学年（可限定班级）学年名册中的学生，返回 (核算人数, 综测成绩变化人数)。"""
     begin_score_snapshot(db, write=True)
     year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
     ruleset = ruleset_of(year.rule_version)
-    query = (
-        select(User)
-        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
-        .where(roster_filter(year))
-        .order_by(User.username)
-    )
+    query = year_students(year).order_by(User.username)
     if class_name:
         query = query.where(YearClass.class_name == class_name)
     computed = changed = 0

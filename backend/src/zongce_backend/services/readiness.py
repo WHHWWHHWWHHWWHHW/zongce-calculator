@@ -26,7 +26,7 @@ from ..models.entities import DeductionRegister
 from ..schemas.events import DeductionEntry
 from ..schemas.scores import ReadinessRow
 from . import events
-from .years import roster_filter
+from .years import year_students
 
 LABELS = {
     ScoreField.GPA: "学年 GPA",
@@ -66,11 +66,7 @@ def check(
 ) -> list[ReadinessRow]:
     begin_score_snapshot(db)
     class_name = class_name or None
-    roster = (
-        select(User)
-        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
-        .where(roster_filter(year))
-    )
+    roster = year_students(year)
     if class_name is not None:
         roster = roster.where(YearClass.class_name == class_name)
     if student_id is not None:

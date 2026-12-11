@@ -7,7 +7,20 @@ from sqlalchemy.sql.elements import ColumnElement
 from .. import audit
 from ..db import begin_score_snapshot
 from ..errors import AppError, ConflictError, NotFoundError
-from ..models import AcademicYear, Role, ScoreResult, User, UserRole, YearClass, YearStatus
+from ..models import (
+    AcademicYear,
+    CollegeRecord,
+    Declaration,
+    DeclarationStatus,
+    Role,
+    ScoreInputIssue,
+    ScoreResult,
+    User,
+    UserRole,
+    YearClass,
+    YearStatus,
+)
+from ..models.entities import DeductionRegister
 from .rules import get_rule_version
 
 # 允许的状态流转：未开放 → 申报中 ⇄ 审核中 → 已结束
@@ -19,14 +32,36 @@ _TRANSITIONS = {
 }
 
 
-def active_student() -> ColumnElement[bool]:
-    return User.is_active.is_(True) & User.role_rows.any(UserRole.role == Role.STUDENT)
-
-
 def roster_filter(year: AcademicYear) -> ColumnElement[bool]:
+    """当前学年使用在籍学生和已有该学年业务依据的学生，关账后只使用归档名单。"""
     if year.status == YearStatus.CLOSED:
         return YearClass.archived_student.is_(True)
-    return active_student()
+    active = select(User.id).where(
+        User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT)
+    )
+    members = active.union_all(
+        select(ScoreResult.student_id).where(ScoreResult.year_id == year.id),
+        select(CollegeRecord.student_id).where(CollegeRecord.year_id == year.id),
+        select(Declaration.student_id).where(
+            Declaration.year_id == year.id,
+            Declaration.status.in_((DeclarationStatus.SUBMITTED, DeclarationStatus.APPROVED)),
+        ),
+        select(DeductionRegister.student_id).where(DeductionRegister.year_id == year.id),
+        select(ScoreInputIssue.student_id).where(
+            ScoreInputIssue.year_id == year.id,
+            ScoreInputIssue.student_id.is_not(None),
+            ScoreInputIssue.resolved.is_(False),
+        ),
+    )
+    return YearClass.user_id.in_(members)
+
+
+def year_students(year: AcademicYear) -> Select[User]:
+    return (
+        select(User)
+        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
+        .where(roster_filter(year))
+    )
 
 
 def create_year(db: Session, actor: User, name: str, rule_version_id: int) -> AcademicYear:
@@ -61,21 +96,11 @@ def get_year(db: Session, year_id: int, *, for_write: bool = False) -> AcademicY
     return year
 
 
-def _students_to_archive(year_id: int) -> Select[int]:
-    saved = select(ScoreResult.student_id).where(ScoreResult.year_id == year_id)
-    return select(User.id).where(active_student() | User.id.in_(saved))
-
-
 def unassigned_students(year: AcademicYear) -> Select[str, str]:
-    members = (
-        YearClass.archived_student.is_(True)
-        if year.status == YearStatus.CLOSED
-        else YearClass.user_id.in_(_students_to_archive(year.id))
-    )
     return (
-        select(User.username, User.name)
-        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year.id))
-        .where(members, func.coalesce(func.trim(YearClass.class_name), "") == "")
+        year_students(year)
+        .with_only_columns(User.username, User.name)
+        .where(func.coalesce(func.trim(YearClass.class_name), "") == "")
     )
 
 
@@ -139,13 +164,13 @@ def set_status(db: Session, actor: User, year_id: int, status: YearStatus) -> Ac
 def _close_year(db: Session, year: AcademicYear) -> None:
     from .readiness import check  # 核算检查也使用学年服务。
 
-    # 在同一事务按归档名单检查，包括已停用但有当年成绩的学生；失败时撤回全部变更。
+    # 先冻结本次检查的名单，发现缺项时连同归档标志一起回滚。
     with db.begin_nested():
         db.execute(
             update(YearClass)
             .where(
                 YearClass.year_id == year.id,
-                YearClass.user_id.in_(_students_to_archive(year.id)),
+                roster_filter(year),
             )
             .values(archived_student=True)
             .execution_options(synchronize_session=False)

@@ -30,7 +30,7 @@ from ..schemas.scores import CollegeImportResult, CollegeRecordUpdate
 from ..tabular import read_sheets
 from .events import DOCUMENT
 from .readiness import LABELS
-from .years import get_year, require_not_closed
+from .years import get_year, require_not_closed, year_students
 
 # 表头关键词沿用 legacy importFieldDefs（CLAUDE.md §2.1），按最长匹配识别
 FIELD_KEYWORDS: dict[ScoreField, tuple[str, ...]] = {
@@ -259,24 +259,23 @@ def _sheet_columns(header: list[str], source: str = "", *, document: bool = Fals
 class _Students:
     """导入时找学生：按学号，或按“班级 + 姓名”（志愿章汇总等没有学号的表）。"""
 
-    def __init__(self, db: Session, year_id: int) -> None:
+    def __init__(self, db: Session, year: AcademicYear) -> None:
         self.db = db
-        self.year_id = year_id
+        self.year = year
         self._by_class_name: dict[tuple[str | None, str], list[User]] | None = None
 
     def by_username(self, username: str) -> tuple[User | None, str]:
-        student = self.db.scalar(select(User).where(User.username == username))
-        if student is None or not student.is_active or not student.has_role(Role.STUDENT):
-            return None, f"学号 {username or '（空）'} 不存在或不是学生"
+        student = self.db.scalar(year_students(self.year).where(User.username == username))
+        if student is None:
+            return None, f"学号 {username or '（空）'} 未匹配本学年学生"
         return student, ""
 
     def by_class_name(self, class_name: str, name: str) -> tuple[User | None, str]:
         if self._by_class_name is None:
             index: dict[tuple[str | None, str], list[User]] = {}
-            for user in self.db.scalars(select(User).where(User.is_active.is_(True))):
-                if user.has_role(Role.STUDENT):
-                    key = (class_key(user.class_for_year(self.year_id)), user.name.replace(" ", ""))
-                    index.setdefault(key, []).append(user)
+            for user in self.db.scalars(year_students(self.year)):
+                key = (class_key(user.class_for_year(self.year.id)), user.name.replace(" ", ""))
+                index.setdefault(key, []).append(user)
             self._by_class_name = index
         found = self._by_class_name.get((class_key(class_name), name.replace(" ", "")), [])
         if len(found) == 1:
@@ -333,7 +332,7 @@ def import_table(
     db.add(batch)
     db.flush()
     reason = f"导入 {filename[-100:]}（批次 #{batch.id}）"
-    students = _Students(db, year_id)
+    students = _Students(db, year)
     file_digest = hashlib.sha256(data).hexdigest()
     previous_unmatched = {
         i.identity_key: i
@@ -484,8 +483,8 @@ def update_record(
 ) -> CollegeRecord:  # fmt: skip
     year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
-    student = db.scalar(select(User).where(User.username == username))
-    if student is None or not student.is_active or not student.has_role(Role.STUDENT):
+    student = db.scalar(year_students(year).where(User.username == username))
+    if student is None:
         raise NotFoundError("学生不存在")
     if change.ratings is not None and field not in MORAL_SCORE_FIELDS:
         raise AppError("只有思想品德四项可以录入评议名单")

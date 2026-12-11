@@ -52,6 +52,12 @@ def test_match_and_confirm(client: TestClient, world: World, db: Session) -> Non
     d2 = _declare(client, world.s2, world.year_id, "c1_provincial_2")
     d3 = _declare(client, world.s3, world.year_id, "c1_national_1")
 
+    # 只有当年已提交的申报、尚未首次核算也应能由本班审核员匹配并确认。
+    subject = db.get(Declaration, d1)
+    assert subject is not None
+    assert client.patch(
+        f"{API}/users/{subject.student_id}", headers=world.admin, json={"is_active": False}
+    ).is_success
     mine = _match(client, world, world.reviewer)  # A 班审核员
     assert mine["catalog_name"] == "专业类或学术性竞赛"
     assert mine["skipped_rows"] == [6]
@@ -86,7 +92,7 @@ def test_match_and_confirm(client: TestClient, world: World, db: Session) -> Non
     assert [(i["declaration_id"], i["ok"]) for i in confirm["items"]] == [
         (d1, True), (d3, False), (9999, False),
     ]  # fmt: skip
-    db.expire_all()
+    db.rollback()  # 结束确认前的只读事务，在 MySQL 也能读到接口已提交的审核结果。
     assert db.get(Declaration, d1).status == DeclarationStatus.APPROVED  # type: ignore[union-attr]
     log = db.scalars(select(AuditLog).where(AuditLog.action == "declaration.approve")).one()
     assert log.reason is not None

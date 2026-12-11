@@ -30,7 +30,15 @@ from zongce_ai.providers import AiProvider, image_recognition_available
 from ..catalog import CatalogItem, identity_scope
 from ..config import Settings
 from ..errors import AppError
-from ..models import Declaration, DeclarationStatus, ReviewAction, Role, User, UserRole, YearClass
+from ..models import (
+    AcademicYear,
+    Declaration,
+    DeclarationStatus,
+    ReviewAction,
+    Role,
+    User,
+    YearClass,
+)
 from ..schemas.ai import (
     AiStatus,
     AwardMatchResult,
@@ -45,7 +53,7 @@ from . import award_layout
 from . import declarations as declaration_service
 from .events import DOCUMENT
 from .rules import catalog_of
-from .years import get_year
+from .years import get_year, year_students
 
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg")
 _TEXT_SUFFIXES = (".pdf", ".txt")
@@ -61,14 +69,10 @@ def status(settings: Settings) -> AiStatus:
     )
 
 
-def _students(db: Session, year_id: int, viewer: User | None = None) -> list[User]:
-    query = (
-        select(User)
-        .join(YearClass, (YearClass.user_id == User.id) & (YearClass.year_id == year_id))
-        .where(User.is_active.is_(True), User.role_rows.any(UserRole.role == Role.STUDENT))
-    )
+def _students(db: Session, year: AcademicYear, viewer: User | None = None) -> list[User]:
+    query = year_students(year)
     if viewer is not None and not viewer.has_role(Role.COLLEGE_ADMIN):
-        if (own := viewer.class_for_year(year_id)) is None:
+        if (own := viewer.class_for_year(year.id)) is None:
             return []
         query = query.where(YearClass.class_name == own)
     return list(db.scalars(query))
@@ -188,7 +192,7 @@ def award_match(
     year = get_year(db, year_id)
     item = catalog_of(year.rule_version).item(catalog_code)
     lower = filename.lower()
-    visible = _students(db, year_id, user)
+    visible = _students(db, year, user)
     options = [(o.code, o.name) for o in item.options]
     columns: dict[str, str] = {}
     ignored: list[str] = []
@@ -197,7 +201,7 @@ def award_match(
     if lower.endswith(_TEXT_SUFFIXES + _IMAGE_SUFFIXES):
         if not item.options and item.unit_score is None:
             raise AppError(f"“{item.name}”需要人工给分，无法按名单比对")
-        everyone = _students(db, year_id)
+        everyone = _students(db, year)
         refs = [StudentRef(student_id=s.username, name=s.name, class_name=s.class_for_year(year_id))
                 for s in everyone]  # fmt: skip
         notes: dict[tuple[int, int], str] = {}

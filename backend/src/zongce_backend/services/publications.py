@@ -14,9 +14,7 @@ from ..models import (
     AppealStatus,
     Publication,
     Role,
-    ScoreResult,
     User,
-    UserRole,
     utcnow,
     year_class,
 )
@@ -24,6 +22,7 @@ from ..schemas.publications import AppealResolve, PublicationCreate, Publication
 from ..schemas.scores import RankRow
 from .ranking import rank
 from .readiness import require_ready
+from .scoring import stored_scores
 from .years import get_year, require_not_closed
 
 
@@ -59,20 +58,9 @@ def create(
     db: Session, actor: User, year_id: int, data: PublicationCreate, settings: Settings
 ) -> Publication:
     begin_score_snapshot(db, write=True)
-    year = get_year(db, year_id)
+    year = get_year(db, year_id, for_write=True)
     require_not_closed(year)
-    results = list(
-        db.scalars(
-            select(ScoreResult)
-            .join(User, User.id == ScoreResult.student_id)
-            .where(
-                ScoreResult.year_id == year.id,
-                year_class(year_id, User.id) == data.class_name,
-                User.is_active.is_(True),
-                User.role_rows.any(UserRole.role == Role.STUDENT),
-            )
-        ).unique()
-    )
+    results = stored_scores(db, actor, year_id, data.class_name)
     if not results:
         raise AppError("该班级还没有核算结果，请先核算")
     require_ready(db, year, data.class_name)
